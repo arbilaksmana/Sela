@@ -554,6 +554,21 @@ async function openApp() {
     try { return await answerHistory(meetings, providers.llm, question, previous, undefined, embeddings.search); }
     finally { askingHistory = false; }
   });
+  function collectAnswerSources({ references, modeContext, history, webSearch, profileContext, context }) {
+    const sources = [];
+    for (const file of references ?? []) if (file?.name) sources.push({ type: 'reference', name: file.name });
+    for (const file of modeContext?.modeFiles ?? []) if (file?.name) sources.push({ type: 'reference', name: file.name });
+    for (const row of history ?? []) if (row?.title) sources.push({ type: 'history', title: row.title });
+    if (profileContext) sources.push({ type: 'profile', name: 'Profil' });
+    if (webSearch?.error) sources.push({ type: 'web-error', name: 'Pencarian web gagal' });
+    for (const result of webSearch?.results ?? []) {
+      if (result?.title || result?.url) sources.push({
+        type: 'web', title: result.title || result.url, ...(result.url ? { url: result.url } : {}),
+      });
+    }
+    if (context) sources.push({ type: 'context', name: context?.images?.length ? 'Tangkapan layar' : 'Konteks browser' });
+    return sources;
+  }
   async function liveWebSearch(question, signal) {
     if (!meetings.webSearchEnabled()) return undefined;
     try {
@@ -570,6 +585,7 @@ async function openApp() {
     const references = meetings.referenceText(id, question);
     const searching = liveWebSearch(question);
     const config = withModel(await providers.llm(), model);
+    const profileContext = profile.meetingContext(question);
     let capture = manual ? browserCapture.take(id) : undefined;
     let coding;
     if (manual && smart && !capture && !browserCapture.describe(id) && meeting.ended_at === null && companion.status().smart) {
@@ -579,11 +595,13 @@ async function openApp() {
     }
     const context = capture?.content ?? coding ?? undefined;
     try {
+      const webSearch = await searching;
+      const sources = collectAnswerSources({ references, modeContext, history, webSearch, profileContext, context });
       const answer = await askMeeting({
-        meeting, question, config, length, mode, modeContext, history, references, profile: profile.meetingContext(question),
-        browser: context?.images ? undefined : context, images: context?.images, webSearch: await searching, onPartial,
+        meeting, question, config, length, mode, modeContext, history, references, profile: profileContext,
+        browser: context?.images ? undefined : context, images: context?.images, webSearch, onPartial,
       });
-      meetings.addAnswer(id, question, answer, model);
+      meetings.addAnswer(id, question, answer, model, sources);
       capture?.settle(true);
     } catch (error) {
       capture?.settle(false);
@@ -727,19 +745,21 @@ async function openApp() {
     const config = withModel(await providers.llm(), model);
     if (!current()) return null;
     const references = meetings.referenceText(id, question);
+    const modeContext = modes.context(mode, question);
     const profileContext = profile.meetingContext(question);
     const search = await liveWebSearch(question, signal);
     if (!current()) return null;
     const meeting = meetings.get(id);
     const text = await autoReply({
-      config, question, length, mode, modeContext: modes.context(mode, question), transcript: meeting.transcript, signal,
+      config, question, length, mode, modeContext, transcript: meeting.transcript, signal,
       references, notes: meeting.notes, profile: profileContext, webSearch: search,
       onPartial: partial => {
         if (current()) panel.webContents.send('sela:overlay-answer-progress', id, partial);
       },
     });
     if (!text || !current()) return null;
-    meetings.addAnswer(id, question, text, model);
+    const sources = collectAnswerSources({ references, modeContext, webSearch: search, profileContext });
+    meetings.addAnswer(id, question, text, model, sources);
     const answers = meetings.get(id).answers;
     publishOverlay();
     if (!win.isDestroyed()) win.webContents.send('sela:answers-update', id, answers);

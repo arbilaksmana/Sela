@@ -342,6 +342,9 @@ try {
   await main.text('#answers code', 'npm test');
   assert.equal(await main.run("document.querySelector('#answers ol').children.length"), 2);
   assert.equal(await main.run("sela.get(window.smokeMeetingId).then(meeting => meeting.answers[0].model)"), 'fixture-alt');
+  const workspaceSources = await main.run("document.querySelector('#answers .answer-sources')?.textContent ?? ''");
+  assert.match(workspaceSources, /Dokumen: demo-cedar\.txt/);
+  assert.match(workspaceSources, /Rilis terbaru \(https:\/\/example\.test\/rilis\)/);
   await until(() => overlay.run("[...document.querySelector('#model').options].some(option => option.value === 'fixture')"), 'overlay model ready');
   await overlay.run("document.querySelector('#model').value = 'fixture'");
   assert.equal(await overlay.run("window.selaOverlay.dictate(new ArrayBuffer(0)).then(() => false, error => /Rekaman dikte tidak valid/.test(error.message))"), true);
@@ -370,6 +373,8 @@ try {
   });
   assert.equal(automaticRequests, 1);
   assert.ok(webSearchRequests >= 2, 'manual and automatic answers both run live web search');
+  await overlay.text('#answer-sources', 'Dokumen: demo-cedar.txt');
+  await overlay.text('#answer-sources', 'Pencarian web gagal');
   const overlayTree = await overlay.call('Accessibility.getFullAXTree');
   assert.ok(overlayTree.nodes.some(node => node.role?.value === 'region' && node.name?.value === 'Jawaban asisten'));
   await overlay.call('Emulation.setDeviceMetricsOverride', { width: 320, height: 560, deviceScaleFactor: 1, mobile: false });

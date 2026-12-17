@@ -104,6 +104,29 @@ test('saringan folder diterapkan sebelum batas 100 agar rapat lama tetap ditemuk
   } finally { repo.close(); }
 });
 
+test('jawaban menyimpan sumber dokumen dan web serta menandai pencarian gagal', () => {
+  const repo = openMeetings(':memory:');
+  try {
+    const id = repo.start('Sumber jawaban');
+    repo.addAnswer(id, 'Apa keputusan?', 'Demo disetujui.', 'model', [
+      { type: 'reference', name: 'demo.txt' },
+      { type: 'web', title: 'Rilis terbaru', url: 'https://example.test/rilis' },
+      { type: 'web-error', name: 'Pencarian web gagal' },
+      { type: 'unknown', name: 'Diabaikan' },
+      { type: 'web', title: 'Duplikat url', url: 'javascript:alert(1)' },
+    ]);
+    const saved = repo.get(id).answers[0];
+    assert.deepEqual(saved.sources, [
+      { type: 'reference', name: 'demo.txt' },
+      { type: 'web', title: 'Rilis terbaru', url: 'https://example.test/rilis' },
+      { type: 'web-error', name: 'Pencarian web gagal' },
+      { type: 'web', title: 'Duplikat url' },
+    ]);
+    assert.match(repo.active().lastSources, /demo\.txt/);
+    assert.match(meetingMarkdown(repo.get(id)), /Sumber: Dokumen: demo\.txt · Rilis terbaru \(https:\/\/example\.test\/rilis\) · Pencarian web gagal · Duplikat url/);
+  } finally { repo.close(); }
+});
+
 test('pengaturan pencarian web tersimpan dan menolak nilai bukan boolean', () => {
   const repo = openMeetings(':memory:');
   try {

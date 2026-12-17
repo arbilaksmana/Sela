@@ -2,6 +2,24 @@ import { cloudResponse } from './cloud.mjs';
 
 export const defaultSearchEndpoint = 'https://www.bing.com/search';
 const duckDuckGoEndpoint = 'https://html.duckduckgo.com/html/';
+const newsEndpoint = 'https://news.google.com/rss/search';
+const wikipediaEndpoints = [
+  'https://id.wikipedia.org/w/rest.php/v1/search/page',
+  'https://en.wikipedia.org/w/rest.php/v1/search/page',
+];
+const searchStopWords = new Set(('apa apakah ada dari dan dengan di itu ini kapan ke pada pernah saja saya siapa ' +
+  'yang untuk atau bagaimana berapa mana sudah belum tadi tersebut tentang the a an did do what which who when ' +
+  'where how was were is are with from about in of to our we i it and or').split(' '));
+
+function relevantResults(results, query) {
+  const terms = new Set((query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter(term => !searchStopWords.has(term)));
+  if (!terms.size) return results;
+  return results.filter(result => {
+    const text = `${result.title} ${result.snippet}`.toLowerCase();
+    for (const term of terms) if (text.includes(term)) return true;
+    return false;
+  });
+}
 
 export function safeSearchEndpoint(raw) {
   if (raw === undefined || raw === null || raw === '') return defaultSearchEndpoint;
@@ -25,8 +43,8 @@ function decodeHtml(text) {
 }
 
 function plainText(html) {
-  return decodeHtml(html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' '))
-    .replace(/\s+/g, ' ').trim();
+  const stripped = decodeHtml(html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' '));
+  return decodeHtml(stripped.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
 function publicHttpUrl(raw) {
@@ -116,6 +134,47 @@ function parseBing(html, limit) {
   return results;
 }
 
+export function parseNewsResults(xml, limit = 5) {
+  if (typeof xml !== 'string' || !xml) return [];
+  const safeLimit = Math.max(1, Math.min(10, limit));
+  const results = [];
+  const seen = new Set();
+  for (const match of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+    if (results.length >= safeLimit) break;
+    const item = match[1];
+    const title = plainText(/<title>([\s\S]*?)<\/title>/i.exec(item)?.[1] ?? '').slice(0, 200);
+    const url = publicHttpUrl(/<link>([\s\S]*?)<\/link>/i.exec(item)?.[1] ?? '')?.href;
+    if (!title || !url || seen.has(url)) continue;
+    const description = plainText(/<description>([\s\S]*?)<\/description>/i.exec(item)?.[1] ?? '');
+    const published = /<pubDate>([\s\S]*?)<\/pubDate>/i.exec(item)?.[1]?.trim() ?? '';
+    seen.add(url);
+    results.push({ title, url, snippet: (description || published).slice(0, 300) });
+  }
+  return results;
+}
+
+export function parseWikiResults(payload, limit = 5, base = 'https://id.wikipedia.org') {
+  let pages;
+  try { pages = typeof payload === 'string' ? JSON.parse(payload)?.pages : payload?.pages; }
+  catch { pages = undefined; }
+  if (!Array.isArray(pages)) return [];
+  const safeLimit = Math.max(1, Math.min(10, limit));
+  const results = [];
+  const seen = new Set();
+  for (const page of pages.slice(0, safeLimit * 2)) {
+    if (results.length >= safeLimit) break;
+    const title = typeof page?.title === 'string' ? page.title.trim().slice(0, 200) : '';
+    if (!title) continue;
+    const url = `${base}/wiki/${encodeURIComponent(title.replace(/\s+/g, '_'))}`;
+    if (seen.has(url)) continue;
+    const excerpt = plainText(typeof page?.excerpt === 'string' ? page.excerpt : '');
+    const description = typeof page?.description === 'string' ? page.description.trim() : '';
+    seen.add(url);
+    results.push({ title, url, snippet: (excerpt || description).slice(0, 300) });
+  }
+  return results;
+}
+
 export function parseSearchResults(html, limit = 5) {
   if (typeof html !== 'string' || !html) return [];
   const safeLimit = Math.max(1, Math.min(10, limit));
@@ -126,34 +185,60 @@ export function parseSearchResults(html, limit = 5) {
   return parseBing(html, safeLimit);
 }
 
-async function runSearch(endpoint, query, { limit, signal, request }) {
+async function fetchText(endpoint, params, { signal, request, accept = 'text/html,application/xhtml+xml' }) {
   const target = new URL(endpoint);
-  target.searchParams.set('q', query.replace(/\s+/g, ' ').trim().slice(0, 400));
+  for (const [key, value] of Object.entries(params)) target.searchParams.set(key, value);
   const timeout = AbortSignal.timeout(6_000);
   const response = await cloudResponse(target.href, {
     method: 'GET',
     headers: {
-      Accept: 'text/html,application/xhtml+xml',
+      Accept: accept,
       'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8',
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Sela/0.1',
     },
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   }, 'Pencarian web', request);
-  let html;
-  try { html = (await response.text()).slice(0, 400_000); }
+  try { return (await response.text()).slice(0, 400_000); }
   catch { throw new Error('Pencarian web mengirim respons yang tidak valid.'); }
-  return parseSearchResults(html, limit);
+}
+
+async function runSearch(endpoint, query, { limit, signal, request }) {
+  return parseSearchResults(await fetchText(endpoint, { q: query }, { signal, request }), limit);
+}
+
+async function newsSearch(query, { limit, signal, request }) {
+  return parseNewsResults(await fetchText(newsEndpoint, {
+    q: query, hl: 'id', gl: 'ID', ceid: 'ID:id',
+  }, { signal, request, accept: 'application/rss+xml, application/xml, text/xml' }), limit);
+}
+
+async function wikiSearch(query, { limit, signal, request }) {
+  for (const endpoint of wikipediaEndpoints) {
+    const base = new URL(endpoint).origin;
+    const payload = await fetchText(endpoint, { q: query, limit: 10 }, {
+      signal, request, accept: 'application/json',
+    });
+    const results = parseWikiResults(payload, limit, base);
+    if (results.length) return results;
+  }
+  return [];
 }
 
 export async function webSearch(query, { endpoint, limit = 5, signal, request = fetch } = {}) {
   if (typeof query !== 'string' || !query.trim()) throw new Error('Pertanyaan pencarian web kosong.');
   const safeLimit = Math.max(1, Math.min(10, limit));
-  if (endpoint) return runSearch(safeSearchEndpoint(endpoint), query, { limit: safeLimit, signal, request });
-  const attempts = [defaultSearchEndpoint, duckDuckGoEndpoint];
+  const normalized = query.replace(/\s+/g, ' ').trim().slice(0, 400);
+  if (endpoint) return runSearch(safeSearchEndpoint(endpoint), normalized, { limit: safeLimit, signal, request });
+  const attempts = [
+    async () => relevantResults(await runSearch(defaultSearchEndpoint, normalized, { limit: safeLimit, signal, request }), normalized),
+    async () => relevantResults(await runSearch(duckDuckGoEndpoint, normalized, { limit: safeLimit, signal, request }), normalized),
+    async () => relevantResults(await newsSearch(normalized, { limit: safeLimit, signal, request }), normalized),
+    async () => relevantResults(await wikiSearch(normalized, { limit: safeLimit, signal, request }), normalized),
+  ];
   let lastError;
-  for (const candidate of attempts) {
+  for (const attempt of attempts) {
     try {
-      const results = await runSearch(candidate, query, { limit: safeLimit, signal, request });
+      const results = await attempt();
       if (results.length) return results;
     } catch (error) {
       lastError = error;

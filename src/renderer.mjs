@@ -3,6 +3,7 @@ import { initSettings } from './settings-ui.mjs';
 import { initTheme } from './theme.mjs';
 import { initAnswerOptions } from './answer-options.mjs';
 import { renderAnswer } from './answer-markdown.mjs';
+import { formatSources } from './answer-sources.mjs';
 import { eventSchedule, initCalendar } from './calendar-ui.mjs';
 import { browserCaptureUI } from './browser-capture-ui.mjs';
 import { openScreen } from './screen-ui.mjs';
@@ -132,6 +133,13 @@ function renderAnswers(answers) {
     answer.className = 'formatted-answer';
     renderAnswer(answer, entry.answer);
     li.append(question, model, answer);
+    const sources = formatSources(entry.sources);
+    if (sources) {
+      const line = document.createElement('p');
+      line.className = 'answer-sources';
+      line.textContent = sources;
+      li.append(line);
+    }
     return li;
   }));
 }

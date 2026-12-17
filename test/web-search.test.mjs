@@ -55,6 +55,56 @@ test('Bing HTML results decode redirect links and snippets, with DuckDuckGo fall
   assert.equal(fallback[0].url, target);
 });
 
+test('irrelevant search engine results fall back to news and wiki sources', async () => {
+  const bingHtml = '<li class="b_algo"><h2><a href="https://unrelated.test/page">Hasil tak relevan</a></h2><p>Isi lain.</p></li>';
+  const newsXml = `<rss><channel><item>
+    <title>Libur nasional &amp; cuti bersama 2026</title>
+    <link>https://news.example.test/libur-2026</link>
+    <description>&lt;p&gt;Jadwal &lt;b&gt;libur&lt;/b&gt; nasional.&lt;/p&gt;</description>
+    <pubDate>Wed, 16 Dec 2026 10:00:00 GMT</pubDate>
+  </item></channel></rss>`;
+  const wikiPayload = JSON.stringify({ pages: [
+    { title: 'Libur nasional di Indonesia', excerpt: '<span>Jadwal libur <b>2026</b>.</span>', description: 'Daftar hari libur.' },
+  ] });
+  const calls = [];
+  const results = await webSearch('libur nasional Indonesia 2026', {
+    request: async url => {
+      calls.push(url);
+      if (calls.length === 1) return new Response(bingHtml, { headers: { 'content-type': 'text/html' } });
+      if (calls.length === 2) return new Response('', { headers: { 'content-type': 'text/html' } });
+      if (calls.length === 3) return new Response(newsXml, { headers: { 'content-type': 'application/rss+xml' } });
+      throw new Error(`unexpected fallback ${url}`);
+    },
+  });
+  assert.equal(calls.length, 3);
+  assert.deepEqual(results, [{
+    title: 'Libur nasional & cuti bersama 2026',
+    url: 'https://news.example.test/libur-2026',
+    snippet: 'Jadwal libur nasional.',
+  }]);
+});
+
+test('wiki fallback parses excerpts, descriptions, and tries English after Indonesian', async () => {
+  const payload = JSON.stringify({ pages: [
+    { title: 'Public holiday', excerpt: '<b>Holiday</b> list.', description: 'desc' },
+    { title: '' },
+  ] });
+  const calls = [];
+  const results = await webSearch('public holiday', {
+    request: async url => {
+      calls.push(url);
+      if (calls.length === 1) return new Response('<html>no results</html>', { headers: { 'content-type': 'text/html' } });
+      if (calls.length === 2) return new Response('<html>no results</html>', { headers: { 'content-type': 'text/html' } });
+      if (calls.length === 3) return new Response('<rss></rss>', { headers: { 'content-type': 'application/rss+xml' } });
+      if (calls.length === 4) return new Response('{"pages":[]}', { headers: { 'content-type': 'application/json' } });
+      assert.match(url, /^https:\/\/en\.wikipedia\.org\//);
+      return new Response(payload, { headers: { 'content-type': 'application/json' } });
+    },
+  });
+  assert.equal(calls.length, 5);
+  assert.deepEqual(results, [{ title: 'Public holiday', url: 'https://en.wikipedia.org/wiki/Public_holiday', snippet: 'Holiday list.' }]);
+});
+
 test('web search requests the configured endpoint with a bounded query and returns parsed results', async () => {
   const calls = [];
   const results = await webSearch('  rilis   terbaru\napa?  ', {

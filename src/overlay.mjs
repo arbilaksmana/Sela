@@ -4,6 +4,7 @@ import { initAnswerOptions } from './answer-options.mjs';
 import { quickActions } from './quick-actions.mjs';
 import { browserCaptureUI } from './browser-capture-ui.mjs';
 import { renderAnswer } from './answer-markdown.mjs';
+import { formatSources, parseSources } from './answer-sources.mjs';
 import { startDictation } from './dictation.mjs';
 
 const $ = id => document.getElementById(id);
@@ -16,6 +17,7 @@ let lastSystemQuestion = '';
 let nextAuto;
 let collapsed = false;
 let displayedAnswer = '';
+let displayedSources = '';
 let dictation;
 let dictationTimer;
 let transcribingDictation = false;
@@ -90,11 +92,16 @@ async function toggleDictation() {
 }
 $('dictate').addEventListener('click', () => { void toggleDictation(); });
 
-function showAnswer(answer) {
-  if ((answer || '') === displayedAnswer) return;
-  displayedAnswer = answer || '';
+function showAnswer(answer, sources = []) {
+  const text = answer || '';
+  const sourceText = formatSources(sources);
+  if (text === displayedAnswer && sourceText === displayedSources) return;
+  displayedAnswer = text;
+  displayedSources = sourceText;
   renderAnswer($('answer'), displayedAnswer);
-  $('answer-area').hidden = !answer;
+  $('answer-sources').textContent = displayedSources;
+  $('answer-sources').hidden = !displayedSources;
+  $('answer-area').hidden = !displayedAnswer;
 }
 
 function setCollapsed(value, focus = true) {
@@ -116,10 +123,10 @@ function render(next, source) {
     lastSystemQuestion = '';
     nextAuto = undefined;
     $('auto').checked = false;
-    showAnswer(next?.lastAnswer);
+    showAnswer(next?.lastAnswer, next?.lastSources);
     $('question').value = '';
   } else if (!busy && next?.lastAnswer !== meeting?.lastAnswer) {
-    showAnswer(next?.lastAnswer);
+    showAnswer(next?.lastAnswer, next?.lastSources);
   }
   meeting = next;
   captureForMeeting(next?.id);
@@ -209,17 +216,18 @@ async function ask(id, question, manual = true, smart = true) {
   const model = $('model').value;
   if (!model) throw new Error('Buka pengaturan model sebelum meminta jawaban.');
   const previous = displayedAnswer;
+  const previousSources = parseSources(meeting?.lastSources);
   let result;
   try {
     const request = manual ? api.ask : api.autoAsk;
     result = await request(id, question, model, $('length').value, $('mode').value, smart);
   } catch (error) {
-    if (meeting?.id === id) showAnswer(previous);
+    if (meeting?.id === id) showAnswer(previous, previousSources);
     throw error;
   }
   if (meeting?.id !== id) return;
   if (!result) return;
-  showAnswer(result.answer);
+  showAnswer(result.answer, result.sources);
   $('status').textContent = 'Jawaban tersimpan di riwayat rapat.';
 }
 $('ask').addEventListener('submit', perform('Menunggu jawaban…', async () => {

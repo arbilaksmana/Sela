@@ -1,6 +1,34 @@
 import { DatabaseSync } from 'node:sqlite';
 import { referenceExcerpts } from './reference-excerpts.mjs';
+import { parseSources, formatSources } from './answer-sources.mjs';
 import { cleanCustomTemplate, defaultRecapTemplate, getRecapTemplate } from './recap-templates.mjs';
+
+function cleanSources(input) {
+  if (!Array.isArray(input)) return [];
+  const allowed = new Set(['reference', 'web', 'history', 'profile', 'context', 'web-error']);
+  const seen = new Set();
+  const result = [];
+  for (const source of input) {
+    if (!source || typeof source !== 'object' || !allowed.has(source.type)) continue;
+    const item = { type: source.type };
+    for (const field of ['name', 'title']) {
+      if (typeof source[field] === 'string') {
+        const value = source[field].replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 200);
+        if (value) item[field] = value;
+      }
+    }
+    if (typeof source.url === 'string' && /^https?:\/\//i.test(source.url) && source.url.length <= 1_000) {
+      item.url = source.url;
+    }
+    if (!item.name && !item.title) continue;
+    const key = JSON.stringify(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(item);
+    if (result.length >= 12) break;
+  }
+  return result;
+}
 
 const clean = (value, name, max, optional = false) => {
   if (typeof value !== 'string' || value.length > max || (!optional && !value.trim())) {
@@ -116,7 +144,7 @@ export function openMeetings(path) {
       END;
       CREATE TABLE IF NOT EXISTS answers (
         id INTEGER PRIMARY KEY, meeting_id INTEGER NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
-        question TEXT NOT NULL, answer TEXT NOT NULL, model TEXT NOT NULL
+        question TEXT NOT NULL, answer TEXT NOT NULL, model TEXT NOT NULL, sources TEXT NOT NULL DEFAULT '[]'
       ) STRICT;
       CREATE INDEX IF NOT EXISTS answers_by_meeting ON answers (meeting_id, id);
       CREATE TABLE IF NOT EXISTS reference_files (
@@ -142,8 +170,12 @@ export function openMeetings(path) {
     db.close();
     throw error;
   }
+  if (!db.prepare('PRAGMA table_info(answers)').all().some(column => column.name === 'sources')) {
+    db.exec("ALTER TABLE answers ADD COLUMN sources TEXT NOT NULL DEFAULT '[]'");
+  }
   const byId = db.prepare('SELECT * FROM meetings WHERE id = ?');
-  const answers = db.prepare('SELECT question, answer, model FROM answers WHERE meeting_id = ? ORDER BY id');
+  const answers = db.prepare('SELECT question, answer, model, sources FROM answers WHERE meeting_id = ? ORDER BY id');
+  const answerList = id => answers.all(id).map(row => ({ ...row, sources: parseSources(row.sources) }));
   const referenceList = db.prepare('SELECT id, name FROM reference_files WHERE meeting_id = ? ORDER BY id');
   const referenceText = db.prepare('SELECT name, content FROM reference_files WHERE meeting_id = ? ORDER BY id');
   const putReference = db.prepare(`INSERT INTO reference_files(meeting_id, name, content) VALUES(?, ?, ?)
@@ -184,7 +216,8 @@ export function openMeetings(path) {
     FROM meeting_search JOIN meetings m ON m.id = meeting_search.rowid
     WHERE meeting_search MATCH ? AND m.id <> ? AND m.ended_at IS NOT NULL ORDER BY rank LIMIT 5`);
   const active = db.prepare(`SELECT id, title, substr(transcript, -4000) AS transcript,
-    (SELECT answer FROM answers WHERE meeting_id = meetings.id ORDER BY id DESC LIMIT 1) AS lastAnswer
+    (SELECT answer FROM answers WHERE meeting_id = meetings.id ORDER BY id DESC LIMIT 1) AS lastAnswer,
+    (SELECT sources FROM answers WHERE meeting_id = meetings.id ORDER BY id DESC LIMIT 1) AS lastSources
     FROM meetings WHERE ended_at IS NULL`);
   const create = db.prepare('INSERT INTO meetings(title, started_at) VALUES(?, ?) RETURNING id');
   const setNotepad = db.prepare('INSERT INTO meeting_notepad VALUES(?)');
@@ -239,7 +272,7 @@ export function openMeetings(path) {
   const failRecap = db.prepare(`UPDATE meeting_recaps SET state = 'failed', error = ? WHERE meeting_id = ?`);
   const appendTranscript = db.prepare(`UPDATE meetings SET transcript = CASE WHEN transcript = '' THEN ? ELSE transcript || char(10) || ? END
     WHERE id = ? AND ended_at IS NULL AND length(transcript) + length(?) + 1 <= 500000`);
-  const appendAnswer = db.prepare('INSERT INTO answers(meeting_id, question, answer, model) VALUES(?, ?, ?, ?)');
+  const appendAnswer = db.prepare('INSERT INTO answers(meeting_id, question, answer, model, sources) VALUES(?, ?, ?, ?, ?)');
   const shortcuts = db.prepare('SELECT overlay, capture FROM shortcut_setting WHERE id = 1');
   const setShortcuts = db.prepare(`INSERT INTO shortcut_setting VALUES(1, ?, ?)
     ON CONFLICT(id) DO UPDATE SET overlay = excluded.overlay, capture = excluded.capture`);
@@ -329,7 +362,7 @@ export function openMeetings(path) {
       const calendar = calendarEvent.get(id);
       const folder = folderOf.get(id);
       const resume = resumeState.get(id);
-      return { ...meeting, answers: answers.all(id), references: referenceList.all(id),
+      return { ...meeting, answers: answerList(id), references: referenceList.all(id),
         recap: recapView.get(id) ?? null, liveRecap: liveRecapView.get(id) ?? null,
         recapTemplate: currentTemplate.get(id)?.template ?? defaultRecapTemplate,
         folder: folder?.name ?? null, folderId: folder?.id ?? null,
@@ -544,17 +577,19 @@ export function openMeetings(path) {
       const terms = queryTerms(clean(question, 'Pertanyaan', 4_000));
       return terms ? excerpts.all(terms, id) : [];
     },
-    addAnswer(id, question, answer, model) {
+    addAnswer(id, question, answer, model, sources = []) {
       appendAnswer.run(get(id).id, clean(question, 'Pertanyaan', 4_000),
-        clean(answer, 'Jawaban', 100_000), clean(model, 'Model', 200));
+        clean(answer, 'Jawaban', 100_000), clean(model, 'Model', 200), JSON.stringify(cleanSources(sources)));
     },
   };
 }
 
 export function meetingMarkdown(meeting) {
   const title = meeting.title.replace(/[\r\n]+/g, ' ');
-  const answers = meeting.answers.map(({ question, answer, model }) =>
-    `### ${question.replace(/[\r\n]+/g, ' ')}\n\nModel: ${model}\n\n${answer}`);
+  const answers = meeting.answers.map(({ question, answer, model, sources }) => {
+    const sourceLine = formatSources(sources);
+    return `### ${question.replace(/[\r\n]+/g, ' ')}\n\nModel: ${model}${sourceLine ? `\n\n${sourceLine}` : ''}\n\n${answer}`;
+  });
   return [`# ${title}`, `Mulai: ${meeting.started_at}` + (meeting.ended_at ? `\nSelesai: ${meeting.ended_at}` : ''),
     ...(meeting.recap?.state === 'ready' ? ['## Rangkuman AI', meeting.recap.body] : []),
     '## Catatan', meeting.notes, '## Transkrip', meeting.transcript,
