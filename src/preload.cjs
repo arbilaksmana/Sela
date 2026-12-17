@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('sela', {
   setWebSearchEnabled: enabled => invoke('web-search-enable', enabled),
   calendarRemindersEnabled: () => invoke('calendar-reminders-setting'),
   setCalendarRemindersEnabled: enabled => invoke('calendar-reminders-enable', enabled),
+  autoSpeakerNamesEnabled: () => invoke('auto-speaker-setting'),
+  setAutoSpeakerNamesEnabled: enabled => invoke('auto-speaker-enable', enabled),
   generateLiveRecap: id => invoke('live-recap-generate', id),
   onLiveRecap: handler => { ipcRenderer.on('sela:live-recap-update', (_event, id, recap) => handler(id, recap)); },
   customTemplates: () => invoke('recap-templates'),
@@ -56,6 +58,9 @@ contextBridge.exposeInMainWorld('sela', {
     ipcRenderer.on('sela:live-speech-error', (_event, id, text) => handler(id, text));
   },
   suggestSpeakers: (id, transcript) => invoke('speaker-suggest', id, transcript),
+  onSpeakerNamesUpdate: handler => {
+    ipcRenderer.on('sela:speaker-names-update', (_event, id, transcript) => handler(id, transcript));
+  },
   addReference: (id, name, bytes) => invoke('add-reference', id, name, bytes),
   addProject: (id, url) => invoke('add-project', id, url),
   removeReference: (id, referenceId) => invoke('remove-reference', id, referenceId),

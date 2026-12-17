@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseSpeakerNames, speakerEvidence, suggestSpeakerNames } from '../src/speaker-naming.mjs';
+import { applySpeakerNames, parseSpeakerNames, speakerEvidence, suggestSpeakerNames } from '../src/speaker-naming.mjs';
 
 test('speaker evidence extracts diarized labels and sample lines, skipping microphone and unrelated text', () => {
   const transcript = [
@@ -43,4 +43,15 @@ test('speaker naming sends diarized evidence to the selected model and parses it
   assert.deepEqual(request.speakers.map(speaker => speaker.number), [1, 2]);
   assert.deepEqual(request.attendees, ['Rina', 'Budi']);
   assert.deepEqual(result, [{ number: 1, name: 'Rina' }, { number: 2, name: 'Budi' }]);
+});
+
+test('speaker name application updates all valid labels and skips invalid suggestions', () => {
+  const transcript = 'Sistem (Pembicara 1): Halo, saya Rina.\nSistem (Pembicara 2): Saya Budi.';
+  const result = applySpeakerNames(transcript, [
+    { number: 1, name: 'Rina' },
+    { number: 9, name: 'Tidak Ada' },
+    { number: 2, name: 'Budi (tim)' },
+  ]);
+  assert.equal(result.transcript, 'Sistem (Pembicara 1 - Rina): Halo, saya Rina.\nSistem (Pembicara 2): Saya Budi.');
+  assert.deepEqual(result.applied, [{ number: 1, name: 'Rina' }]);
 });

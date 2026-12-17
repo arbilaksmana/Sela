@@ -298,6 +298,10 @@
             </div>
             <button class="primary">Simpan transkripsi</button>
           </form>
+          <label class="check"><input id="auto-speaker-names" type="checkbox" aria-describedby="auto-speaker-names-hint"> Sarankan nama pembicara otomatis setelah transkripsi berhenti</label>
+          <p class="field-hint" id="auto-speaker-names-hint">Setelah transkripsi dihentikan, Sela mengirim cuplikan transkrip berlabel pembicara ke model pilihan dan mengisi nama yang didukung perkenalan atau konteks. Periksa hasilnya sebelum menyimpan. Memerlukan pemisahan pembicara Deepgram.</p>
+          <p id="auto-speaker-names-status" role="status"></p>
+          <p id="auto-speaker-names-error" role="alert"></p>
         </section>
         <section id="settings-modes" aria-labelledby="settings-modes-title" hidden>
           <h3 id="settings-modes-title">Mode asisten</h3>

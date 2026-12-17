@@ -31,7 +31,7 @@ import { createLiveRecapScheduler } from './live-recap-scheduler.mjs';
 import { answerHistory } from './history-answer.mjs';
 import { historyEmbeddings, searchLibrary } from './history-embeddings.mjs';
 import { numberSpeakers } from './speaker-labels.mjs';
-import { suggestSpeakerNames } from './speaker-naming.mjs';
+import { applySpeakerNames, suggestSpeakerNames } from './speaker-naming.mjs';
 import { screenOcr } from './screen-ocr.mjs';
 import { defaultShortcuts, meetingShortcuts } from './shortcuts.mjs';
 
@@ -313,6 +313,8 @@ async function openApp() {
   handle('live-recap-enable', meetings.setLiveRecapEnabled);
   handle('web-search-setting', meetings.webSearchEnabled);
   handle('web-search-enable', meetings.setWebSearchEnabled);
+  handle('auto-speaker-setting', meetings.autoSpeakerNamesEnabled);
+  handle('auto-speaker-enable', meetings.setAutoSpeakerNamesEnabled);
   handle('calendar-reminders-setting', meetings.calendarRemindersEnabled);
   handle('calendar-reminders-enable', async enabled => {
     const value = meetings.setCalendarRemindersEnabled(enabled);
@@ -355,7 +357,7 @@ async function openApp() {
     return recap;
   });
   handle('end', async id => {
-    if (liveAudio?.id === id) await stopLive(id).catch(() => {});
+    if (liveAudio?.id === id) await stopLive(id, false).catch(() => {});
     meetings.end(id);
     liveRecaps?.clear();
     liveRecaps?.forget(id);
@@ -372,13 +374,34 @@ async function openApp() {
     processRecaps();
     embeddings.start();
   });
-  async function stopLive(id) {
+  async function autoNameSpeakers(id) {
+    const meeting = meetings.get(id);
+    const transcript = meeting.transcript;
+    const config = await providers.llm();
+    const suggestions = await suggestSpeakerNames({
+      transcript, attendees: meeting.calendar?.attendees ?? [], title: meeting.title, config,
+      signal: AbortSignal.timeout(30_000),
+    });
+    const result = applySpeakerNames(transcript, suggestions);
+    if (!result.applied.length) return [];
+    const latest = meetings.get(id);
+    if (latest.transcript !== transcript) return [];
+    meetings.save(id, latest.notes, result.transcript);
+    if (!win.isDestroyed()) win.webContents.send('sela:speaker-names-update', id, result.transcript);
+    publishOverlay();
+    return result.applied;
+  }
+  async function stopLive(id, autoName = true) {
     if (!liveAudio || liveAudio.id !== id) return;
     const audio = liveAudio;
     try { await audio.stream?.stop(); }
     finally {
       if (liveAudio === audio) liveAudio = undefined;
       if (audioQuestion?.id === id) audioQuestion = undefined;
+    }
+    if (autoName && meetings.autoSpeakerNamesEnabled() && meetings.isActive(id)) {
+      try { await autoNameSpeakers(id); }
+      catch (error) { console.error('Saran nama pembicara otomatis gagal:', error.message); }
     }
   }
   function publishTranscript(id, source, line) {

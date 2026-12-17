@@ -1,5 +1,5 @@
 import { completeChat } from './assistant.mjs';
-import { transcriptSpeakers } from './speaker-labels.mjs';
+import { renameSpeaker, transcriptSpeakers } from './speaker-labels.mjs';
 
 const speakerLine = /^Sistem \(Pembicara ([1-9]\d{0,8})(?: - ([^():\r\n]{1,80}))?\): (.*)$/u;
 
@@ -54,17 +54,31 @@ export function parseSpeakerNames(text, validNumbers) {
   return result;
 }
 
-export async function suggestSpeakerNames({ transcript, attendees = [], title = '', config }, request = fetch) {
+export async function suggestSpeakerNames({ transcript, attendees = [], title = '', config, signal }, request = fetch) {
   const speakers = speakerEvidence(transcript);
   if (!speakers.length) return [];
   const answer = await completeChat({
     config,
+    signal,
     messages: [
       { role: 'system', content: 'Bantu memberi nama label pembicara di transkrip rapat. Jawab hanya dengan JSON valid sesuai format yang diminta.' },
       { role: 'user', content: speakerNameQuestion(speakers, attendees, title) },
     ],
   }, request);
   return parseSpeakerNames(answer, speakers.map(speaker => speaker.number));
+}
+
+export function applySpeakerNames(transcript, suggestions) {
+  let updated = typeof transcript === 'string' ? transcript : '';
+  const applied = [];
+  if (!Array.isArray(suggestions) || !updated) return { transcript: updated, applied };
+  for (const suggestion of suggestions) {
+    try {
+      updated = renameSpeaker(updated, Number(suggestion?.number), String(suggestion?.name ?? ''));
+      applied.push({ number: Number(suggestion.number), name: String(suggestion.name) });
+    } catch { /* Skip labels that disappeared or names that are invalid. */ }
+  }
+  return { transcript: updated, applied };
 }
 
 export { transcriptSpeakers };

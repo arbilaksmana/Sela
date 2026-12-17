@@ -107,6 +107,32 @@ export function initSettings(onModelSaved) {
       if (dialog.open && !$('settings-llm').hidden && document.activeElement === document.body) webSearch.focus();
     }
   });
+  const autoSpeakerNames = $('auto-speaker-names');
+  autoSpeakerNames.disabled = true;
+  function showAutoSpeakerError(error) {
+    $('auto-speaker-names-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+  }
+  void api.autoSpeakerNamesEnabled().then(enabled => {
+    autoSpeakerNames.checked = enabled;
+    autoSpeakerNames.disabled = false;
+  }).catch(showAutoSpeakerError);
+  autoSpeakerNames.addEventListener('change', async () => {
+    const enabled = autoSpeakerNames.checked;
+    autoSpeakerNames.disabled = true;
+    $('auto-speaker-names-error').textContent = $('auto-speaker-names-status').textContent = '';
+    try {
+      autoSpeakerNames.checked = await api.setAutoSpeakerNamesEnabled(enabled);
+      $('auto-speaker-names-status').textContent = enabled
+        ? 'Nama pembicara dianalisis otomatis setelah transkripsi berhenti.'
+        : 'Saran nama pembicara hanya berjalan dari tombol Saran otomatis.';
+    } catch (error) {
+      autoSpeakerNames.checked = !enabled;
+      showAutoSpeakerError(error);
+    } finally {
+      autoSpeakerNames.disabled = false;
+      if (dialog.open && !$('settings-speech').hidden && document.activeElement === document.body) autoSpeakerNames.focus();
+    }
+  });
   const calendarReminders = $('calendar-reminders');
   calendarReminders.disabled = true;
   function showReminderError(error) {

@@ -257,6 +257,11 @@ try {
     document.querySelector('#speech-endpoint').value = 'http://127.0.0.1:${server.address().port}/inference';
     document.querySelector('#speech-settings').requestSubmit()`);
   await main.text('#settings-status', 'tersimpan');
+  await until(() => main.run("!document.querySelector('#auto-speaker-names').disabled"), 'auto speaker setting ready');
+  assert.equal(await main.run("document.querySelector('#auto-speaker-names').checked"), false);
+  await main.click('#auto-speaker-names');
+  await main.text('#auto-speaker-names-status', 'dianalisis otomatis');
+  assert.equal(await main.run('sela.autoSpeakerNamesEnabled()'), true);
   async function settingsReflow(section) {
     const tree = await main.call('Accessibility.getFullAXTree');
     assert.ok(tree.nodes.some(node => node.role?.value === 'heading' && node.name?.value === section));
@@ -409,6 +414,15 @@ try {
   await until(() => main.run("!document.querySelector('#copy-markdown').disabled"), 'live recap operation finished');
   await main.click('#copy-markdown');
   await main.text('#status', 'Markdown rapat disalin ke clipboard.');
+  await main.run(`(async () => {
+    const id = window.smokeMeetingId;
+    await sela.save(id, document.querySelector('#notes').value,
+      'Sistem (Pembicara 1): Halo, saya Rina. Cedar disebut di audio lokal.\\nSistem (Pembicara 2): Saya Budi.');
+    await sela.startSpeech(id, false, false);
+    await sela.stopSpeech(id);
+  })()`);
+  await until(() => main.run("sela.get(window.smokeMeetingId).then(meeting => meeting.transcript.includes('Pembicara 1 - Rina') && meeting.transcript.includes('Pembicara 2 - Budi'))"), 'auto speaker names applied after transcription stop');
+  await until(() => main.run("document.querySelector('#transcript').value.includes('Pembicara 1 - Rina') && document.querySelector('#transcript').value.includes('Pembicara 2 - Budi')"), 'auto speaker names reach workspace');
   await overlay.click('#stop');
   await main.text('#meeting-state', 'Selesai');
   assert.deepEqual(await main.run('sela.shortcuts().then(state => state.registered)'), { overlay: false, capture: false });
@@ -416,6 +430,7 @@ try {
   await until(() => recapRequest, 'receive recap request');
   assert.match(recapRequest.notes, /menyetujui pengiriman Cedar/);
   assert.match(recapRequest.transcript, /Cedar disebut di audio lokal/);
+  assert.match(recapRequest.transcript, /Pembicara 1 - Rina/);
   releaseRecap();
   await main.text('#recap-body', 'Jumat');
   await main.click('#new');

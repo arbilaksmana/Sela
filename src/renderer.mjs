@@ -428,6 +428,13 @@ function onCaptureError(error) {
 }
 api.onLiveSpeech(appendLiveText);
 api.onLiveSpeechError((id, text) => { if (liveSpeechId === id) onCaptureError(new Error(text)); });
+api.onSpeakerNamesUpdate((id, transcript) => {
+  if (current?.id !== id || $('speaker-dialog').open) return;
+  current.transcript = transcript;
+  $('transcript').value = transcript;
+  refreshSpeakers();
+  status('Nama pembicara disarankan otomatis.');
+});
 $('capture-toggle').addEventListener('click', operation('Menyiapkan audio…', async () => {
   if (capture) return stopTranscription();
   if ($('transcript').value !== current.transcript) throw new Error('Simpan suntingan transkrip sebelum memulai pengambilan audio.');

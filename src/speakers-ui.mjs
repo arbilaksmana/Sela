@@ -1,4 +1,5 @@
 import { renameSpeaker, transcriptSpeakers } from './speaker-labels.mjs';
+import { applySpeakerNames } from './speaker-naming.mjs';
 
 const $ = id => document.getElementById(id);
 const api = window.sela;
@@ -47,24 +48,17 @@ export function initSpeakers(current, persist) {
         $('speaker-suggest-status').textContent = 'Tidak ada nama yang cukup yakin ditemukan.';
         return;
       }
-      let updated = original;
-      const applied = [];
-      for (const suggestion of suggestions) {
-        try {
-          updated = renameSpeaker(updated, Number(suggestion?.number), String(suggestion?.name ?? ''));
-          applied.push(`Pembicara ${suggestion.number}: ${suggestion.name}`);
-        } catch { /* Skip labels that disappeared or names that are invalid. */ }
-      }
-      if (!applied.length) {
+      const result = applySpeakerNames(original, suggestions);
+      if (!result.applied.length) {
         $('speaker-suggest-status').textContent = 'Tidak ada saran nama yang dapat diterapkan.';
         return;
       }
-      transcript.value = updated;
+      transcript.value = result.transcript;
       await persist();
-      labels = transcriptSpeakers(updated);
+      labels = transcriptSpeakers(result.transcript);
       refreshOptions();
       showName();
-      $('speaker-suggest-status').textContent = `Saran diterapkan: ${applied.join(', ')}. Periksa lalu simpan.`;
+      $('speaker-suggest-status').textContent = `Saran diterapkan: ${result.applied.map(item => `Pembicara ${item.number}: ${item.name}`).join(', ')}. Periksa lalu simpan.`;
     } catch (failure) {
       transcript.value = original;
       error.textContent = failure.message.replace(/^Error invoking remote method '[^']+': Error: /, '');

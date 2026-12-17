@@ -127,6 +127,17 @@ test('jawaban menyimpan sumber dokumen dan web serta menandai pencarian gagal', 
   } finally { repo.close(); }
 });
 
+test('pengaturan nama pembicara otomatis tersimpan dan menolak nilai bukan boolean', () => {
+  const repo = openMeetings(':memory:');
+  try {
+    assert.equal(repo.autoSpeakerNamesEnabled(), false);
+    assert.equal(repo.setAutoSpeakerNamesEnabled(true), true);
+    assert.equal(repo.autoSpeakerNamesEnabled(), true);
+    assert.equal(repo.setAutoSpeakerNamesEnabled(false), false);
+    assert.throws(() => repo.setAutoSpeakerNamesEnabled('ya'), /pilihan nama pembicara otomatis/);
+  } finally { repo.close(); }
+});
+
 test('pengaturan pengingat kalender tersimpan dan menolak nilai bukan boolean', () => {
   const repo = openMeetings(':memory:');
   try {

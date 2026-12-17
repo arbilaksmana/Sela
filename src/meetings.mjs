@@ -99,6 +99,10 @@ export function openMeetings(path) {
         id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL CHECK(enabled IN (0, 1))
       ) STRICT;
       INSERT OR IGNORE INTO calendar_reminder_setting VALUES(1, 0);
+      CREATE TABLE IF NOT EXISTS auto_speaker_setting (
+        id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL CHECK(enabled IN (0, 1))
+      ) STRICT;
+      INSERT OR IGNORE INTO auto_speaker_setting VALUES(1, 0);
       CREATE TABLE IF NOT EXISTS folders (
         id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE
       ) STRICT;
@@ -254,6 +258,8 @@ export function openMeetings(path) {
   const setWebSearchSetting = db.prepare('UPDATE web_search_setting SET enabled = ? WHERE id = 1');
   const calendarReminderSetting = db.prepare('SELECT enabled FROM calendar_reminder_setting WHERE id = 1');
   const setCalendarReminderSetting = db.prepare('UPDATE calendar_reminder_setting SET enabled = ? WHERE id = 1');
+  const autoSpeakerSetting = db.prepare('SELECT enabled FROM auto_speaker_setting WHERE id = 1');
+  const setAutoSpeakerSetting = db.prepare('UPDATE auto_speaker_setting SET enabled = ? WHERE id = 1');
   const liveRecapView = db.prepare('SELECT body, updated_at FROM meeting_live_recaps WHERE meeting_id = ?');
   const putLiveRecap = db.prepare(`INSERT INTO meeting_live_recaps(meeting_id, body, updated_at) VALUES(?, ?, ?)
     ON CONFLICT(meeting_id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at`);
@@ -412,6 +418,12 @@ export function openMeetings(path) {
     setCalendarRemindersEnabled(enabled) {
       if (typeof enabled !== 'boolean') throw new Error('Gunakan pilihan pengingat kalender yang tersedia.');
       setCalendarReminderSetting.run(Number(enabled));
+      return enabled;
+    },
+    autoSpeakerNamesEnabled: () => Boolean(autoSpeakerSetting.get().enabled),
+    setAutoSpeakerNamesEnabled(enabled) {
+      if (typeof enabled !== 'boolean') throw new Error('Gunakan pilihan nama pembicara otomatis yang tersedia.');
+      setAutoSpeakerSetting.run(Number(enabled));
       return enabled;
     },
     saveLiveRecap(id, body) {
