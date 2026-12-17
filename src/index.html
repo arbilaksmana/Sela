@@ -179,9 +179,13 @@
       <label for="speaker-number">Label di transkrip</label>
       <select id="speaker-number" autofocus></select>
       <label for="speaker-name">Nama pembicara</label>
-      <input id="speaker-name" maxlength="80" list="speaker-attendees" aria-describedby="speaker-hint speaker-error" autocomplete="off">
+      <div class="row">
+        <input id="speaker-name" maxlength="80" list="speaker-attendees" aria-describedby="speaker-hint speaker-error speaker-suggest-status" autocomplete="off">
+        <button id="speaker-suggest" type="button">Saran otomatis</button>
+      </div>
       <datalist id="speaker-attendees"></datalist>
-      <p id="speaker-hint" class="field-hint">Pilih nama hanya jika Anda mengenali pembicaranya. Kosongkan untuk kembali ke label bernomor.</p>
+      <p id="speaker-hint" class="field-hint">Pilih nama hanya jika Anda mengenali pembicaranya. Saran otomatis membaca perkenalan dan konteks transkrip dengan model pilihan; periksa hasilnya sebelum menyimpan. Kosongkan untuk kembali ke label bernomor.</p>
+      <p id="speaker-suggest-status" class="field-hint" role="status"></p>
       <p id="speaker-error" role="alert"></p>
       <button id="speaker-save" class="primary">Simpan nama</button>
     </form>

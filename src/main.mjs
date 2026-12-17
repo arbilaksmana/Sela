@@ -31,6 +31,7 @@ import { createLiveRecapScheduler } from './live-recap-scheduler.mjs';
 import { answerHistory } from './history-answer.mjs';
 import { historyEmbeddings, searchLibrary } from './history-embeddings.mjs';
 import { numberSpeakers } from './speaker-labels.mjs';
+import { suggestSpeakerNames } from './speaker-naming.mjs';
 import { screenOcr } from './screen-ocr.mjs';
 import { defaultShortcuts, meetingShortcuts } from './shortcuts.mjs';
 
@@ -389,6 +390,16 @@ async function openApp() {
     liveRecaps?.schedule(id);
   }
   handle('speech-stop', stopLive);
+  handle('speaker-suggest', async (id, transcript) => {
+    const meeting = meetings.get(id);
+    if (typeof transcript !== 'string' || !transcript.trim() || transcript.length > 500_000) {
+      throw new Error('Transkrip tidak valid untuk analisis pembicara.');
+    }
+    const config = await providers.llm();
+    return suggestSpeakerNames({
+      transcript, attendees: meeting.calendar?.attendees ?? [], title: meeting.title, config,
+    });
+  });
   handle('speech-start', async (id, separate, system) => {
     if (typeof separate !== 'boolean' || typeof system !== 'boolean' || (separate && !system) ||
         !meetings.isActive(id) || liveAudio) throw new Error('Transkripsi hanya tersedia untuk satu rapat aktif.');

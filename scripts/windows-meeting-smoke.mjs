@@ -74,6 +74,12 @@ const server = createServer(async (req, res) => {
     const { messages: [system, user], stream } = JSON.parse(body);
     const parsed = JSON.parse(user.content);
     const { evidence, question, conversation, live } = parsed;
+    if (parsed.purpose === 'speaker-names') {
+      assert.ok(parsed.speakers?.some(speaker => speaker.number === 1));
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ choices: [{ message: { content: '{"1":"Rina","2":"Budi"}' } }] }));
+      return;
+    }
     if (live) {
       assert.deepEqual(Object.keys(evidence).sort(), ['notes', 'transcript']);
       liveRequest = evidence;
@@ -556,7 +562,7 @@ async function testNotepad(main, port) {
   await main.run(`
     document.querySelector('#recap-template').value = 'standup';
     document.querySelector('#recap-template').dispatchEvent(new Event('change'));
-    document.querySelector('#transcript').value = 'Sistem (Pembicara 1): Rilis hari Jumat.';
+    document.querySelector('#transcript').value = 'Sistem (Pembicara 1): Halo, saya Rina. Rilis hari Jumat.\\nSistem (Pembicara 2): Saya Budi.';
     document.querySelector('#transcript').dispatchEvent(new Event('input'));
   `);
   await main.text('#recap-template-sections', 'Pembaruan per orang');
@@ -581,6 +587,11 @@ async function testNotepad(main, port) {
   await main.call('Emulation.setDeviceMetricsOverride', { width: 320, height: 650, deviceScaleFactor: 1, mobile: false });
   assert.equal(await main.run("document.querySelector('#speaker-dialog').scrollWidth <= document.querySelector('#speaker-dialog').clientWidth"), true);
   await main.call('Emulation.clearDeviceMetricsOverride');
+  await main.click('#speaker-suggest');
+  await main.text('#speaker-suggest-status', 'Saran diterapkan');
+  assert.match(await main.run("document.querySelector('#transcript').value"), /Pembicara 1 - Rina/);
+  assert.match(await main.run("document.querySelector('#transcript').value"), /Pembicara 2 - Budi/);
+  assert.equal(await main.run("document.querySelector('#speaker-name').value"), 'Rina');
   await main.run("document.querySelector('#speaker-name').value = 'Maya'; document.querySelector('#speaker-form').requestSubmit()");
   await main.text('#status', 'Nama pembicara disimpan');
   await until(() => main.run("!document.querySelector('#speaker-dialog').open"), 'speaker dialog closes after saving');

@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('sela', {
   onLiveSpeechError: handler => {
     ipcRenderer.on('sela:live-speech-error', (_event, id, text) => handler(id, text));
   },
+  suggestSpeakers: (id, transcript) => invoke('speaker-suggest', id, transcript),
   addReference: (id, name, bytes) => invoke('add-reference', id, name, bytes),
   addProject: (id, url) => invoke('add-project', id, url),
   removeReference: (id, referenceId) => invoke('remove-reference', id, referenceId),
