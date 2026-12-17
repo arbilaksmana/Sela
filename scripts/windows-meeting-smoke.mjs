@@ -88,6 +88,11 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify({ choices: [{ message: { content: 'Ringkasan langsung: **Cedar** disetujui.' } }] }));
       return;
     }
+    if (question === 'Buat diagram alur rilis') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ choices: [{ message: { content: 'Berikut diagramnya:\n\n```mermaid\nflowchart TD\nA[Build] --> B[Rilis]\n```' } }] }));
+      return;
+    }
     if (question && evidence?.title === 'Persiapan wawancara' && /objek JSON valid/.test(question)) {
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ choices: [{ message: { content: '{"score":78,"summary":"Cocok untuk backend","matched":["Katalog"],"partial":["Go"],"missing":["Kubernetes"],"next":["Latihan Go"]}' } }] }));
@@ -225,6 +230,13 @@ try {
   await main.click('#web-search');
   await main.text('#web-search-status', 'Pencarian web aktif');
   assert.equal(await main.run('sela.webSearchEnabled()'), true);
+  await main.run(`document.querySelector('#llm-fallback-kind').value = 'local';
+    document.querySelector('#llm-fallback-kind').dispatchEvent(new Event('change'));
+    document.querySelector('#llm-fallback-url').value = 'http://127.0.0.1:${server.address().port}/v1';
+    document.querySelector('#llm-fallback-model').value = 'backup-fixture';
+    document.querySelector('#llm-settings').requestSubmit()`);
+  await main.text('#settings-status', 'Pengaturan tersimpan.');
+  assert.equal(await main.run("sela.providers().then(view => view.llm.fallback.model)"), 'backup-fixture');
   await settingsReflow('Model jawaban');
   await main.click('[data-settings="recaps"]');
   await main.run(`document.querySelector('#custom-template-title').value = 'Rapat vendor';
@@ -361,6 +373,9 @@ try {
   const workspaceSources = await main.run("document.querySelector('#answers .answer-sources')?.textContent ?? ''");
   assert.match(workspaceSources, /Dokumen: demo-cedar\.txt/);
   assert.match(workspaceSources, /Rilis terbaru \(https:\/\/example\.test\/rilis\)/);
+  await main.run("document.querySelector('#question').value = 'Buat diagram alur rilis'; document.querySelector('#ask').requestSubmit()");
+  await until(() => main.run("document.querySelector('#answers .mermaid-diagram svg') !== null"), 'Mermaid answer rendered as inline SVG');
+  assert.match(await main.run("document.querySelector('#answers .mermaid-diagram').textContent"), /Build.*Rilis/s);
   await until(() => overlay.run("[...document.querySelector('#model').options].some(option => option.value === 'fixture')"), 'overlay model ready');
   await overlay.run("document.querySelector('#model').value = 'fixture'");
   assert.equal(await overlay.run("window.selaOverlay.dictate(new ArrayBuffer(0)).then(() => false, error => /Rekaman dikte tidak valid/.test(error.message))"), true);

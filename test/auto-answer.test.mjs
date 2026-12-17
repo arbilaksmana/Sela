@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { autoReply } from '../src/assistant.mjs';
-import { latestSystemQuestion } from '../src/auto-answer.mjs';
+import { classifyLocalQuestion, latestSystemQuestion } from '../src/auto-answer.mjs';
 
 test('Auto Answer only accepts a new system-audio question, never a pasted question or the mic', () => {
   const transcript = 'Mikrofon: Rilis besok.\nSistem: Sudah selesai audit?';
@@ -17,6 +17,26 @@ test('Auto Answer detects request and question phrases without a question mark, 
   assert.equal(latestSystemQuestion('Sistem (Pembicara 1): Bagaimana rencana rilis.', 'Sistem', ''), 'Bagaimana rencana rilis.');
   assert.equal(latestSystemQuestion('Sistem: Besok kita rilis.', 'Sistem', ''), '');
   assert.equal(latestSystemQuestion('Sistem: Bagaimana rencana rilis', 'Sistem', ''), '');
+});
+
+test('local Auto Answer classifier skips third-party questions and marks direct requests', () => {
+  assert.equal(classifyLocalQuestion('Dapatkah Anda menyiapkan demo?'), 'answer');
+  assert.equal(classifyLocalQuestion('Tolong jelaskan arsitektur deploy.'), 'answer');
+  assert.equal(classifyLocalQuestion('What is the release date?'), 'unknown');
+  assert.equal(classifyLocalQuestion('Apakah dia sudah konfirmasi?'), 'skip');
+  assert.equal(classifyLocalQuestion('Does he know the schedule?'), 'skip');
+  assert.equal(classifyLocalQuestion(''), 'skip');
+});
+
+test('Auto Answer skips local third-party questions without calling the model', async () => {
+  let calls = 0;
+  const answer = await autoReply({
+    config: { endpoint: 'http://127.0.0.1:11434/v1/chat/completions', model: 'local' },
+    question: 'Apakah dia sudah konfirmasi?', transcript: 'Sistem: Apakah dia sudah konfirmasi?',
+    length: 'short', mode: 'general',
+  }, async () => { calls++; return new Response('{}'); });
+  assert.equal(answer, null);
+  assert.equal(calls, 0);
 });
 
 test('Auto Answer filters and streams an approved reply in one request, with limited context', async () => {

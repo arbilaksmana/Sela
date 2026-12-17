@@ -31,6 +31,15 @@ function updateInputs() {
     values.llm.baseUrl === $('llm-url').value.trim() && values.llm.hasKey;
   $('llm-key').required = modelKind === 'cloud' && !llmKey;
   $('llm-key-hint').textContent = llmKey ? 'Kosongkan untuk memakai kunci yang tersimpan.' : 'Kunci dienkripsi di perangkat ini.';
+  const fallbackKind = $('llm-fallback-kind').value;
+  $('llm-fallback-fields').hidden = fallbackKind === 'none';
+  $('llm-fallback-key-field').hidden = fallbackKind !== 'cloud';
+  $('llm-fallback-url').required = $('llm-fallback-model').required = fallbackKind !== 'none';
+  $('llm-fallback-url').placeholder = fallbackKind === 'cloud' ? 'https://api.openai.com/v1' : 'http://127.0.0.1:11434/v1';
+  const fallbackKey = fallbackKind === 'cloud' && values?.llm?.fallback?.kind === fallbackKind &&
+    values.llm.fallback.baseUrl === $('llm-fallback-url').value.trim() && values.llm.fallback.hasKey;
+  $('llm-fallback-key').required = fallbackKind === 'cloud' && !fallbackKey;
+  $('llm-fallback-key-hint').textContent = fallbackKey ? 'Kosongkan untuk memakai kunci cadangan yang tersimpan.' : 'Kunci dienkripsi di perangkat ini.';
   $('speech-endpoint-field').hidden = speechKind !== 'whisper';
   $('speech-endpoint').required = speechKind === 'whisper';
   $('speech-key-field').hidden = !cloudSpeech;
@@ -44,6 +53,10 @@ function showSettings(next) {
   $('llm-kind').value = next.llm.kind;
   $('llm-url').value = next.llm.baseUrl;
   $('llm-model').value = next.llm.model;
+  $('llm-fallback-kind').value = next.llm.fallback?.kind ?? 'none';
+  $('llm-fallback-url').value = next.llm.fallback?.baseUrl ?? '';
+  $('llm-fallback-model').value = next.llm.fallback?.model ?? '';
+  $('llm-fallback-key').value = '';
   $('speech-kind').value = next.speech.kind;
   $('speech-endpoint').value = next.speech.endpoint;
   $('llm-key').value = $('speech-key').value = '';
@@ -217,7 +230,7 @@ export function initSettings(onModelSaved) {
     dialog.showModal();
     navigation.find(button => button.dataset.settings === section)?.focus();
     dialog.addEventListener('close', () => {
-      $('llm-key').value = $('speech-key').value = '';
+      $('llm-key').value = $('llm-fallback-key').value = $('speech-key').value = '';
       trigger.focus();
     }, { once: true });
     if (section === 'shortcuts') refreshShortcuts();
@@ -243,6 +256,16 @@ export function initSettings(onModelSaved) {
     updateInputs();
   });
   $('llm-url').addEventListener('input', updateInputs);
+  $('llm-fallback-kind').addEventListener('change', () => {
+    const kind = $('llm-fallback-kind').value;
+    if (kind !== values?.llm?.fallback?.kind) {
+      $('llm-fallback-url').value = kind === 'local' ? 'http://127.0.0.1:11434/v1' : kind === 'cloud' ? '' : '';
+      $('llm-fallback-model').value = '';
+    }
+    $('llm-fallback-key').value = '';
+    updateInputs();
+  });
+  $('llm-fallback-url').addEventListener('input', updateInputs);
   $('speech-kind').addEventListener('change', () => {
     $('speech-key').value = '';
     if ($('speech-kind').value === 'whisper' && !$('speech-endpoint').value) {
@@ -262,7 +285,13 @@ export function initSettings(onModelSaved) {
       $('settings-error').textContent = '';
       try {
         const inputs = { kind: $(`${section}-kind`).value, key: $(`${section}-key`).value };
-        if (section === 'llm') Object.assign(inputs, { baseUrl: $('llm-url').value, model: $('llm-model').value });
+        if (section === 'llm') Object.assign(inputs, {
+          baseUrl: $('llm-url').value, model: $('llm-model').value,
+          fallbackKind: $('llm-fallback-kind').value,
+          fallbackBaseUrl: $('llm-fallback-url').value,
+          fallbackModel: $('llm-fallback-model').value,
+          fallbackKey: $('llm-fallback-key').value,
+        });
         else inputs.endpoint = $('speech-endpoint').value;
         showSettings(await api.saveProvider(section, inputs));
         if (section === 'llm') onModelSaved();

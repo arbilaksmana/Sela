@@ -22,6 +22,7 @@ export async function providerModels(config, request = fetch) {
 
 const defaults = {
   llm: { kind: 'env', baseUrl: '', model: '' },
+  llmFallback: { kind: 'none', baseUrl: '', model: '' },
   speech: { kind: 'env' },
 };
 
@@ -39,7 +40,11 @@ export function providerSettings(path, storage, env = process.env) {
   async function load() {
     if (saved) return saved;
     try {
-      return saved = { ...defaults, ...JSON.parse(await readFile(path, 'utf8')) };
+      const parsed = JSON.parse(await readFile(path, 'utf8'));
+      return saved = {
+        ...defaults, ...parsed,
+        llmFallback: { ...defaults.llmFallback, ...(parsed?.llmFallback ?? {}) },
+      };
     } catch (error) {
       if (error.code === 'ENOENT') return defaults;
       throw new Error('Pengaturan provider tidak dapat dibaca. Periksa file pengaturan lokal.');
@@ -65,9 +70,15 @@ export function providerSettings(path, storage, env = process.env) {
   }
 
   async function view() {
-    const { llm, speech } = await load();
+    const { llm, llmFallback, speech } = await load();
     return {
-      llm: { kind: llm.kind, baseUrl: llm.baseUrl, model: llm.model, hasKey: Boolean(llm.secret) },
+      llm: {
+        kind: llm.kind, baseUrl: llm.baseUrl, model: llm.model, hasKey: Boolean(llm.secret),
+        fallback: {
+          kind: llmFallback.kind, baseUrl: llmFallback.baseUrl,
+          model: llmFallback.model, hasKey: Boolean(llmFallback.secret),
+        },
+      },
       speech: { kind: speech.kind, hasKey: Boolean(speech.secret), endpoint: speech.endpoint ?? '' },
     };
   }
@@ -75,9 +86,15 @@ export function providerSettings(path, storage, env = process.env) {
   return {
     view,
     async llm() {
-      const { llm } = await load();
-      if (llm.kind === 'env') return llmConfig(env);
-      return modelConfig({ ...llm, local: llm.kind === 'local', key: await secret(llm) });
+      const { llm, llmFallback } = await load();
+      const primary = llm.kind === 'env'
+        ? llmConfig(env)
+        : modelConfig({ ...llm, local: llm.kind === 'local', key: await secret(llm) });
+      if (!llmFallback || llmFallback.kind === 'none') return primary;
+      const fallback = modelConfig({
+        ...llmFallback, local: llmFallback.kind === 'local', key: await secret(llmFallback),
+      });
+      return { ...primary, fallback };
     },
     async speech() {
       const { speech } = await load();
@@ -114,7 +131,24 @@ export function providerSettings(path, storage, env = process.env) {
         } else {
           throw new Error('Provider tidak dikenal.');
         }
-        const updated = { ...current, [section]: next };
+        let llmFallback = current.llmFallback ?? defaults.llmFallback;
+        if (section === 'llm' && Object.hasOwn(values ?? {}, 'fallbackKind')) {
+          const fallbackKind = values?.fallbackKind;
+          if (fallbackKind === 'none') llmFallback = defaults.llmFallback;
+          else if (['local', 'cloud'].includes(fallbackKind)) {
+            const baseUrl = field(values?.fallbackBaseUrl ?? '', 500);
+            const model = field(values?.fallbackModel ?? '', 200);
+            const key = fallbackKind === 'local' ? '' : field(values?.fallbackKey ?? '', 2_000);
+            const existingFallback = current.llmFallback?.kind === fallbackKind &&
+              current.llmFallback?.baseUrl === baseUrl && current.llmFallback?.secret;
+            modelConfig({ baseUrl, model, local: fallbackKind === 'local', key: key || existingFallback });
+            llmFallback = {
+              kind: fallbackKind, baseUrl, model,
+              ...(fallbackKind === 'cloud' ? { secret: key ? await protect(key) : existingFallback } : {}),
+            };
+          } else throw new Error('Provider cadangan tidak dikenal.');
+        }
+        const updated = { ...current, [section]: next, llmFallback };
         await writeFile(`${path}.tmp`, JSON.stringify(updated), { mode: 0o600 });
         await rename(`${path}.tmp`, path);
         saved = updated;

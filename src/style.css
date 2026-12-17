@@ -175,6 +175,8 @@ input[type='file']::file-selector-button { cursor: pointer; font: inherit; borde
 #answers > li { border-top: 1px solid var(--line); padding-block: .75rem; }
 #answers .formatted-answer { margin-block-start: .45rem; }
 .answer-sources { margin: .4rem 0 0; font-size: .78rem; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.mermaid-diagram { margin: 0 0 .65em; padding: .35em; overflow-x: auto; border: 1px solid var(--divider); border-radius: .5em; background: var(--surface); }
+.mermaid-diagram .mermaid-svg { display: block; max-width: 100%; height: auto; margin-inline: auto; }
 .answer-preview { margin: .7rem 0 0; padding: .6rem; border: 1px solid var(--divider); border-radius: .55rem; }
 .formatted-answer { max-inline-size: 74ch; line-height: 1.55; overflow-wrap: anywhere; }
 .formatted-answer > * { margin: 0 0 .65em; }

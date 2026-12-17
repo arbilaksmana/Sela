@@ -267,11 +267,30 @@
                 <p class="field-hint" id="llm-key-hint"></p>
               </div>
             </div>
+            <h4>Model cadangan (opsional)</h4>
+            <label for="llm-fallback-kind">Saat model utama gagal</label>
+            <select id="llm-fallback-kind">
+              <option value="none">Tidak memakai model cadangan</option>
+              <option value="local">Ollama lokal</option>
+              <option value="cloud">API kompatibel OpenAI</option>
+            </select>
+            <div id="llm-fallback-fields" hidden>
+              <label for="llm-fallback-url">URL dasar cadangan</label>
+              <input id="llm-fallback-url" type="url" maxlength="500" placeholder="http://127.0.0.1:11434/v1" spellcheck="false">
+              <label for="llm-fallback-model">ID model cadangan</label>
+              <input id="llm-fallback-model" maxlength="200" spellcheck="false">
+              <div id="llm-fallback-key-field" hidden>
+                <label for="llm-fallback-key">API key cadangan</label>
+                <input id="llm-fallback-key" type="password" maxlength="2000" autocomplete="off" aria-describedby="llm-fallback-key-hint">
+                <p class="field-hint" id="llm-fallback-key-hint"></p>
+              </div>
+            </div>
+            <p class="field-hint">Dipakai hanya jika model utama gagal sebelum jawaban mulai dikirim.</p>
             <button class="primary">Simpan model</button>
           </form>
           <h4>Pencarian web real-time</h4>
           <label class="check"><input id="web-search" type="checkbox" aria-describedby="web-search-hint"> Cari web saat menjawab dan Jawab otomatis</label>
-          <p class="field-hint" id="web-search-hint">Saat aktif, pertanyaan yang diproses dicari ke web (Bing, dengan cadangan DuckDuckGo, Google News, dan Wikipedia) lalu cuplikan dan teks halaman teratas yang relevan dikirim ke model yang Anda pilih. Jika pencarian gagal, jawaban tetap dibuat dari konteks rapat dan dokumen.</p>
+          <p class="field-hint" id="web-search-hint">Saat aktif, pertanyaan yang diproses dicari ke web (Bing, dengan cadangan DuckDuckGo, Google News, dan Wikipedia) lalu cuplikan dan teks hingga tiga halaman teratas yang relevan dikirim ke model yang Anda pilih. Jika pencarian gagal, jawaban tetap dibuat dari konteks rapat dan dokumen.</p>
           <p id="web-search-status" role="status"></p>
           <p id="web-search-error" role="alert"></p>
         </section>

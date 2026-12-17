@@ -36,6 +36,48 @@ test('a stored cloud key survives a model change but never follows a new endpoin
   }
 });
 
+test('fallback provider is stored, protected, and returned alongside the primary model', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sela-providers-'));
+  const path = join(dir, 'providers.json');
+  const storage = {
+    isAsyncEncryptionAvailable: async () => true,
+    getSelectedStorageBackend: () => 'test',
+    encryptStringAsync: async value => Buffer.from(value).reverse(),
+    decryptStringAsync: async buffer => ({ result: Buffer.from(buffer).reverse().toString() }),
+  };
+  const saved = providerSettings(path, storage, {});
+  try {
+    const cloud = {
+      kind: 'cloud', baseUrl: 'https://first.example/v1', model: 'one', key: 'test-key',
+      fallbackKind: 'cloud', fallbackBaseUrl: 'https://backup.example/v1',
+      fallbackModel: 'backup-model', fallbackKey: 'fallback-secret',
+    };
+    const view = await saved.save('llm', cloud);
+    assert.equal(view.llm.fallback.kind, 'cloud');
+    assert.equal(view.llm.fallback.hasKey, true);
+    assert.equal(JSON.stringify(view).includes('fallback-secret'), false);
+    assert.equal((await readFile(path, 'utf8')).includes('fallback-secret'), false);
+    const config = await saved.llm();
+    assert.equal(config.endpoint, 'https://first.example/v1/chat/completions');
+    assert.equal(config.key, 'test-key');
+    assert.equal(config.fallback.endpoint, 'https://backup.example/v1/chat/completions');
+    assert.equal(config.fallback.key, 'fallback-secret');
+    await saved.save('llm', { ...cloud, fallbackKey: '' });
+    assert.equal((await saved.llm()).fallback.key, 'fallback-secret');
+    await saved.save('llm', { ...cloud, fallbackKind: 'none' });
+    assert.equal((await saved.llm()).fallback, undefined);
+    await saved.save('llm', {
+      ...cloud, fallbackKind: 'local', fallbackBaseUrl: 'http://127.0.0.1:11434/v1',
+      fallbackModel: 'local-model', fallbackKey: '',
+    });
+    const local = await saved.llm();
+    assert.equal(local.fallback.endpoint, 'http://127.0.0.1:11434/v1/chat/completions');
+    assert.equal(local.fallback.key, '');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('provider models are listed from the configured endpoint and answer selection overrides only the model', async () => {
   const calls = [];
   const models = await providerModels({

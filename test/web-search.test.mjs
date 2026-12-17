@@ -21,6 +21,28 @@ const fixture = `
 <a class="result__a" href="javascript:alert(1)">Tidak aman</a>
 </body></html>`;
 
+test('enrichResults enriches up to three top results and skips the rest', async () => {
+  const calls = [];
+  const results = [
+    { title: 'Satu', url: 'https://one.test/a', snippet: 'a' },
+    { title: 'Dua', url: 'https://two.test/b', snippet: 'b' },
+    { title: 'Tiga', url: 'https://three.test/c', snippet: 'c' },
+    { title: 'Empat', url: 'https://four.test/d', snippet: 'd' },
+  ];
+  const enriched = await enrichResults(results, {
+    request: async url => {
+      calls.push(url);
+      return new Response(`<html><body><p>Isi halaman ${url} yang cukup panjang untuk diambil.</p></body></html>`,
+        { headers: { 'content-type': 'text/html' } });
+    },
+  });
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls, ['https://one.test/a', 'https://two.test/b', 'https://three.test/c']);
+  assert.match(enriched[0].pageText, /Isi halaman https:\/\/one\.test\/a/);
+  assert.match(enriched[2].pageText, /three\.test\/c/);
+  assert.equal(enriched[3].pageText, undefined);
+});
+
 test('search result parser reads titles, snippets, decoded links, and skips duplicates and ads', () => {
   const results = parseSearchResults(fixture);
   assert.deepEqual(results, [

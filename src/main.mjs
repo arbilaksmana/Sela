@@ -547,7 +547,8 @@ async function openApp() {
   });
   const models = async () => {
     const config = await providers.llm();
-    const listed = await providerModels(config).catch(() => []);
+    let listed = await providerModels(config).catch(() => []);
+    if (!listed.length && config.fallback) listed = await providerModels(config.fallback).catch(() => []);
     return [...new Set([config.model, ...listed])].slice(0, 100);
   };
   handle('providers', providers.view);

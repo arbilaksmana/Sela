@@ -44,7 +44,7 @@ async function readLimitedText(response, limit) {
   return text.slice(0, limit);
 }
 
-export async function readablePage(url, { request = fetch, signal, limit = 1_200 } = {}) {
+export async function readablePage(url, { request = fetch, signal, limit = 1_500 } = {}) {
   const target = publicHttpUrl(url);
   if (!target || blockedHostname(target.hostname)) throw new Error('Alamat halaman tidak dapat dibaca.');
   const timeout = AbortSignal.timeout(4_000);
@@ -65,7 +65,7 @@ export async function readablePage(url, { request = fetch, signal, limit = 1_200
   return pageTextContent(html).slice(0, Math.max(100, Math.min(4_000, limit)));
 }
 
-export async function enrichResults(results, { request = fetch, signal, maxPages = 2, maxChars = 1_200 } = {}) {
+export async function enrichResults(results, { request = fetch, signal, maxPages = 3, maxChars = 1_500 } = {}) {
   if (!Array.isArray(results) || !results.length) return results;
   const enriched = await Promise.all(results.map(async (result, index) => {
     if (index >= maxPages || !result?.url) return result;
