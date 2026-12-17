@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { askMeeting } from '../src/assistant.mjs';
+import { builtInModes } from '../src/assistant-modes.mjs';
 import { openModes } from '../src/mode-store.mjs';
 
 test('custom instructions and selected mode references are independent of other modes', async () => {
@@ -28,5 +29,7 @@ test('custom instructions and selected mode references are independent of other 
     modes.remove(custom.id);
     assert.throws(() => modes.get(custom.id), /tidak ditemukan/);
     assert.equal(modes.get('lecture').files.length, 1);
+    assert.match(builtInModes.get('diagram')[1], /Mermaid/);
+    assert.match(builtInModes.get('code')[1], /blok berpagar/);
   } finally { modes.close(); }
 });

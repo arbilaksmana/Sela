@@ -107,6 +107,32 @@ export function initSettings(onModelSaved) {
       if (dialog.open && !$('settings-llm').hidden && document.activeElement === document.body) webSearch.focus();
     }
   });
+  const calendarReminders = $('calendar-reminders');
+  calendarReminders.disabled = true;
+  function showReminderError(error) {
+    $('calendar-reminders-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+  }
+  void api.calendarRemindersEnabled().then(enabled => {
+    calendarReminders.checked = enabled;
+    calendarReminders.disabled = false;
+  }).catch(showReminderError);
+  calendarReminders.addEventListener('change', async () => {
+    const enabled = calendarReminders.checked;
+    calendarReminders.disabled = true;
+    $('calendar-reminders-error').textContent = $('calendar-reminders-status').textContent = '';
+    try {
+      calendarReminders.checked = await api.setCalendarRemindersEnabled(enabled);
+      $('calendar-reminders-status').textContent = enabled
+        ? 'Pengingat kalender aktif.'
+        : 'Pengingat kalender dimatikan.';
+    } catch (error) {
+      calendarReminders.checked = !enabled;
+      showReminderError(error);
+    } finally {
+      calendarReminders.disabled = false;
+      if (dialog.open && !$('settings-calendar').hidden && document.activeElement === document.body) calendarReminders.focus();
+    }
+  });
   const autoLiveRecap = $('auto-live-recap');
   autoLiveRecap.disabled = true;
   function showLiveError(error) {

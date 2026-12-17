@@ -8,6 +8,7 @@ import QRCode from 'qrcode';
 const files = new Map([
   ['/', ['phone.html', 'text/html; charset=utf-8']],
   ['/phone.mjs', ['phone.mjs', 'text/javascript; charset=utf-8']],
+  ['/answer-sources.mjs', ['answer-sources.mjs', 'text/javascript; charset=utf-8']],
   ['/phone.css', ['phone.css', 'text/css; charset=utf-8']],
   ['/inter.woff2', ['../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2', 'font/woff2']],
 ]);

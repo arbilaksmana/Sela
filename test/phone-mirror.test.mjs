@@ -31,6 +31,9 @@ test('Phone Mirror requires the current pairing token for both transcript and ac
     assert.deepEqual(seen, []);
     const paired = await fetch(state, { headers: { authorization } });
     assert.equal((await paired.json()).meeting.transcript, 'Catatan privat');
+    const sourceModule = await fetch(url.origin + '/answer-sources.mjs');
+    assert.equal(sourceModule.status, 200);
+    assert.match(await sourceModule.text(), /export function formatSources/);
     assert.equal((await post({ authorization })).status, 200);
     assert.deepEqual(seen, [payload]);
     mirror.reset();

@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('sela', {
   setLiveRecapEnabled: enabled => invoke('live-recap-enable', enabled),
   webSearchEnabled: () => invoke('web-search-setting'),
   setWebSearchEnabled: enabled => invoke('web-search-enable', enabled),
+  calendarRemindersEnabled: () => invoke('calendar-reminders-setting'),
+  setCalendarRemindersEnabled: enabled => invoke('calendar-reminders-enable', enabled),
   generateLiveRecap: id => invoke('live-recap-generate', id),
   onLiveRecap: handler => { ipcRenderer.on('sela:live-recap-update', (_event, id, recap) => handler(id, recap)); },
   customTemplates: () => invoke('recap-templates'),

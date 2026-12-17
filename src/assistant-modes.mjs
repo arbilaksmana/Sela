@@ -8,6 +8,8 @@ export const builtInModes = new Map([
   ['lecture', ['Kuliah', 'Jelaskan konsep dan istilah yang muncul. Tandai bagian yang perlu dipelajari lagi.']],
   ['seminar', ['Seminar', 'Jawab hanya dari catatan dan bahan referensi, dengan kutipan. Jika tidak ada dukungan, katakan demikian.']],
   ['support', ['Dukungan pelanggan', 'Pisahkan keluhan, diagnosis yang didukung bukti, dan langkah penanganan yang perlu dikonfirmasi.']],
+  ['diagram', ['Diagram', 'Untuk menjelaskan alur, arsitektur, atau urutan, sajikan diagram Mermaid dalam blok kode berpagar mermaid, lalu tambahkan ringkasan singkat. Jangan mengarang komponen yang tidak ada dalam bukti.']],
+  ['code', ['Kode', 'Berikan jawaban teknis dengan contoh kode dalam blok berpagar sesuai bahasanya, sebutkan asumsi dan trade-off, dan jangan mengarang API atau perilaku yang tidak didukung bukti.']],
 ]);
 
 export const builtinOptions = Array.from(builtInModes, ([id, [name]]) => ({ id, name }));

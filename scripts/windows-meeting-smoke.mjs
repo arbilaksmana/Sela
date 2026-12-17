@@ -273,6 +273,11 @@ try {
   await main.text('#shortcut-status', 'Pintasan disimpan');
   await settingsReflow('Pintasan panel');
   await main.click('[data-settings="calendar"]');
+  await until(() => main.run("!document.querySelector('#calendar-reminders').disabled"), 'calendar reminder setting ready');
+  assert.equal(await main.run("document.querySelector('#calendar-reminders').checked"), false);
+  await main.click('#calendar-reminders');
+  await main.text('#calendar-reminders-status', 'Pengingat kalender aktif');
+  assert.equal(await main.run('sela.calendarRemindersEnabled()'), true);
   assert.equal(await main.run("document.querySelector('#outlook-calendar-form').checkValidity()"), false);
   await main.run(`document.querySelector('#outlook-client').value = '01234567-abcd-4321-9876-abcdef123456'`);
   assert.equal(await main.run("document.querySelector('#outlook-calendar-form').checkValidity()"), true);

@@ -1,3 +1,5 @@
+import { formatSources } from './answer-sources.mjs';
+
 const $ = id => document.getElementById(id);
 const key = 'sela-phone-token';
 const fromLink = location.hash.slice(1);
@@ -37,6 +39,9 @@ function renderMeeting() {
   $('transcript').textContent = meeting?.transcript || 'Transkrip belum tersedia.';
   $('answer').textContent = progressText !== null ? (progressText || 'Menulis jawaban…')
     : (meeting?.lastAnswer || 'Belum ada jawaban.');
+  const sources = progressText !== null ? '' : formatSources(meeting?.lastSources);
+  $('answer-sources').textContent = sources;
+  $('answer-sources').hidden = !sources;
 }
 
 async function refreshState() {

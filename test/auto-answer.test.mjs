@@ -12,6 +12,13 @@ test('Auto Answer only accepts a new system-audio question, never a pasted quest
   assert.equal(latestSystemQuestion(transcript + '\nSistem: Audit sempat ditunda.', 'Sistem', ''), '');
 });
 
+test('Auto Answer detects request and question phrases without a question mark, but ignores statements', () => {
+  assert.equal(latestSystemQuestion('Sistem: Tolong jelaskan arsitektur deploy.', 'Sistem', ''), 'Tolong jelaskan arsitektur deploy.');
+  assert.equal(latestSystemQuestion('Sistem (Pembicara 1): Bagaimana rencana rilis.', 'Sistem', ''), 'Bagaimana rencana rilis.');
+  assert.equal(latestSystemQuestion('Sistem: Besok kita rilis.', 'Sistem', ''), '');
+  assert.equal(latestSystemQuestion('Sistem: Bagaimana rencana rilis', 'Sistem', ''), '');
+});
+
 test('Auto Answer filters and streams an approved reply in one request, with limited context', async () => {
   const config = { endpoint: 'http://127.0.0.1:11434/v1/chat/completions', model: 'local' };
   const transcript = 'OLD PRIVATE '.repeat(190) + '\nMikrofon: Untuk kapan?\nSistem (Pembicara 2): Dapatkah Anda menyiapkan demo?';

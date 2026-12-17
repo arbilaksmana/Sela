@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, safeStorage, screen, shell } from 'electron';
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Notification, safeStorage, screen, shell } from 'electron';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,7 @@ import { openProfile, parseMatchScore, preparationQuestion } from './profile.mjs
 import { createPhoneMirror } from './phone-mirror.mjs';
 import { quickActions } from './quick-actions.mjs';
 import { maxCalendarSize, openCalendar } from './calendar.mjs';
+import { reminderPlan } from './calendar-reminders.mjs';
 import { calendarFeed } from './calendar-feed.mjs';
 import { googleCalendar, googleDesktopClient } from './google-calendar.mjs';
 import { outlookCalendar } from './outlook-calendar.mjs';
@@ -243,27 +244,52 @@ async function openApp() {
       return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, bytesRead));
     } finally { await file.close(); }
   }
-  handle('calendar', force => calendar.refresh(force === true));
-  handle('calendar-import', async () => {
+  const calendarTimers = new Map();
+  function scheduleCalendarReminders(view) {
+    for (const timer of calendarTimers.values()) clearTimeout(timer);
+    calendarTimers.clear();
+    if (!meetings.calendarRemindersEnabled()) return;
+    for (const item of reminderPlan(view?.events)) {
+      const timer = setTimeout(() => {
+        calendarTimers.delete(item.id);
+        if (!meetings.calendarRemindersEnabled()) return;
+        const notification = new Notification({
+          title: 'Rapat segera dimulai',
+          body: `${item.title} · ${new Intl.DateTimeFormat('id-ID', { timeStyle: 'short' }).format(new Date(item.start))}`,
+        });
+        notification.on('click', showWorkspace);
+        notification.show();
+      }, item.at - Date.now());
+      timer.unref?.();
+      calendarTimers.set(item.id, timer);
+    }
+  }
+  const withReminderSchedule = task => async (...args) => {
+    const view = await task(...args);
+    if (view && Array.isArray(view.events)) scheduleCalendarReminders(view);
+    return view;
+  };
+  handle('calendar', withReminderSchedule(force => calendar.refresh(force === true)));
+  handle('calendar-import', withReminderSchedule(async () => {
     const data = await selectCalendarFile('Impor kalender', { name: 'iCalendar', extensions: ['ics'] }, maxCalendarSize);
     if (data !== undefined) return calendar.import(data);
-  });
-  handle('calendar-google', async () => {
+  }));
+  handle('calendar-google', withReminderSchedule(async () => {
     const data = await selectCalendarFile('Pilih klien Google OAuth Desktop', { name: 'Google OAuth', extensions: ['json'] }, 32_000);
     if (data === undefined) return;
     let config;
     try { config = JSON.parse(data); }
     catch { throw new Error('File Google OAuth tidak valid.'); }
     return calendar.connect(googleDesktopClient(config));
-  });
+  }));
   handle('calendar-cancel-google', google.cancel);
-  handle('calendar-disconnect', calendar.disconnect);
-  handle('calendar-outlook', calendar.connectOutlook);
+  handle('calendar-disconnect', withReminderSchedule(calendar.disconnect));
+  handle('calendar-outlook', withReminderSchedule(calendar.connectOutlook));
   handle('calendar-cancel-outlook', outlook.cancel);
-  handle('calendar-disconnect-outlook', calendar.disconnectOutlook);
-  handle('calendar-subscribe', calendar.subscribe);
-  handle('calendar-unsubscribe', calendar.unsubscribe);
-  handle('calendar-remove', calendar.remove);
+  handle('calendar-disconnect-outlook', withReminderSchedule(calendar.disconnectOutlook));
+  handle('calendar-subscribe', withReminderSchedule(calendar.subscribe));
+  handle('calendar-unsubscribe', withReminderSchedule(calendar.unsubscribe));
+  handle('calendar-remove', withReminderSchedule(calendar.remove));
   handle('calendar-join', id => {
     const { join } = calendar.get(id);
     if (!join) throw new Error('Acara tidak memiliki tautan panggilan yang didukung.');
@@ -286,6 +312,15 @@ async function openApp() {
   handle('live-recap-enable', meetings.setLiveRecapEnabled);
   handle('web-search-setting', meetings.webSearchEnabled);
   handle('web-search-enable', meetings.setWebSearchEnabled);
+  handle('calendar-reminders-setting', meetings.calendarRemindersEnabled);
+  handle('calendar-reminders-enable', async enabled => {
+    const value = meetings.setCalendarRemindersEnabled(enabled);
+    if (value) {
+      try { scheduleCalendarReminders(await calendar.refresh(false)); }
+      catch { scheduleCalendarReminders({ events: [] }); }
+    } else scheduleCalendarReminders({ events: [] });
+    return value;
+  });
   handle('recap-templates', meetings.customTemplates);
   function publishTemplates() {
     if (!win.isDestroyed()) win.webContents.send('sela:templates-update');
