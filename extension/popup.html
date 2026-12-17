@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sela Browser Companion</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.mjs"></script>
+</head>
+<body>
+  <header><span aria-hidden="true">S</span><h1>Browser Companion</h1></header>
+  <form id="pair">
+    <label for="code">Kode dari Pengaturan Sela</label>
+    <input id="code" required maxlength="43" autocomplete="off" spellcheck="false">
+    <button>Hubungkan</button>
+  </form>
+  <section id="capture" hidden>
+    <p>Pratinjau teks yang dipilih atau bagian utama halaman. Sela menyertakan cuplikan itu pada permintaan manual berikutnya.</p>
+    <button id="preview" type="button">Pratinjau tab ini</button>
+    <div id="review" hidden>
+      <label for="excerpt">Tinjau dan sunting cuplikan</label>
+      <textarea id="excerpt" rows="7" maxlength="16000"></textarea>
+      <button id="send" type="button">Lampirkan ke rapat</button>
+    </div>
+    <section class="smart-option" aria-labelledby="smart-title">
+      <h2 id="smart-title">Konteks latihan coding</h2>
+      <p>Izinkan LeetCode dan HackerRank. Saat Anda meminta jawaban dari Sela, tab latihan aktif dapat menyertakan soal dan hasil run yang terlihat. Tab lain tidak dibaca otomatis.</p>
+      <button id="smart-toggle" type="button" aria-describedby="smart-state">Aktifkan konteks coding</button>
+      <p id="smart-state" role="status">Tidak aktif</p>
+    </section>
+    <button id="disconnect" type="button">Putuskan di browser</button>
+  </section>
+  <p id="status" role="status"></p><p id="error" role="alert"></p>
+</body>
+</html>

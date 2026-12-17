@@ -1,0 +1,67 @@
+{
+  "name": "sela-meetings",
+  "productName": "Sela",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Asisten rapat pribadi dengan transkripsi, catatan, dan jawaban langsung.",
+  "author": "Sela",
+  "type": "module",
+  "main": "src/main.mjs",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "test:windows": "node scripts/windows-meeting-smoke.mjs",
+    "test:packaged": "node scripts/packaged-app-smoke.mjs",
+    "dist": "node scripts/build-dist.mjs nsis",
+    "dist:dir": "node scripts/build-dist.mjs dir"
+  },
+  "build": {
+    "appId": "app.sela.meetings",
+    "productName": "Sela",
+    "asar": false,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "extension/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Sela"
+    }
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.3.2",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/ind": "1.0.0",
+    "ical.js": "2.2.1",
+    "mammoth": "1.13.1",
+    "markdown-it": "15.1.0",
+    "pdf-parse": "2.4.5",
+    "qrcode": "1.5.4",
+    "tesseract.js": "7.0.0",
+    "ws": "8.23.2"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sela - Phone Mirror</title>
+  <link rel="stylesheet" href="/phone.css">
+  <script type="module" src="/phone.mjs"></script>
+</head>
+<body>
+  <main>
+    <header><span class="mark" aria-hidden="true">S</span><h1>Phone Mirror</h1></header>
+    <p id="state" role="status">Menghubungkan...</p>
+    <section id="meeting" hidden>
+      <h2 id="title"></h2>
+      <section class="panel" aria-labelledby="answer-title">
+        <h3 id="answer-title">Jawaban terakhir</h3>
+        <p id="answer"></p>
+      </section>
+      <details class="panel">
+        <summary>Transkrip terbaru</summary>
+        <p id="transcript"></p>
+      </details>
+      <div class="actions">
+        <button type="button" data-action="suggest">Saran jawaban</button>
+        <button type="button" data-action="clarify">Klarifikasi</button>
+        <button type="button" data-action="recap">Ringkas</button>
+        <button type="button" data-action="follow-up">Pertanyaan lanjutan</button>
+      </div>
+      <form id="ask">
+        <label for="question">Pertanyaan tentang rapat</label>
+        <textarea id="question" maxlength="4000" rows="2" required></textarea>
+        <button>Ajukan pertanyaan</button>
+      </form>
+      <div class="actions">
+        <button type="button" data-action="show-panel">Tampilkan panel desktop</button>
+        <button type="button" data-action="hide-panel">Sembunyikan panel desktop</button>
+      </div>
+    </section>
+    <p id="error" role="alert"></p>
+  </main>
+</body>
+</html>

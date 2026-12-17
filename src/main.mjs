@@ -1,0 +1,769 @@
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, safeStorage, screen, shell } from 'electron';
+import { mkdir, open, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { askMeeting, autoReply } from './assistant.mjs';
+import { webSearch } from './web-search.mjs';
+import { meetingMarkdown, openMeetings } from './meetings.mjs';
+import { exportFormats, meetingPdf, renderMeetingExport } from './meeting-export.mjs';
+import { transcribeChunk } from './speech.mjs';
+import { projectBrief } from './projects.mjs';
+import { extractReference } from './documents.mjs';
+import { providerModels, providerSettings } from './provider-settings.mjs';
+import { withModel } from './cloud.mjs';
+import { openProfile, parseMatchScore, preparationQuestion } from './profile.mjs';
+import { createPhoneMirror } from './phone-mirror.mjs';
+import { quickActions } from './quick-actions.mjs';
+import { maxCalendarSize, openCalendar } from './calendar.mjs';
+import { calendarFeed } from './calendar-feed.mjs';
+import { googleCalendar, googleDesktopClient } from './google-calendar.mjs';
+import { outlookCalendar } from './outlook-calendar.mjs';
+import { captureQueue, createBrowserCompanion } from './browser-companion.mjs';
+import { screenContext } from './screen-context.mjs';
+import { noteConnectors } from './note-connectors.mjs';
+import { liveSpeech } from './live-speech.mjs';
+import { latestSystemQuestion } from './auto-answer.mjs';
+import { openModes } from './mode-store.mjs';
+import { companySearch, companySource } from './company.mjs';
+import { recapQueue, summarizeLiveMeeting } from './meeting-recap.mjs';
+import { createLiveRecapScheduler } from './live-recap-scheduler.mjs';
+import { answerHistory } from './history-answer.mjs';
+import { historyEmbeddings, searchLibrary } from './history-embeddings.mjs';
+import { numberSpeakers } from './speaker-labels.mjs';
+import { screenOcr } from './screen-ocr.mjs';
+import { defaultShortcuts, meetingShortcuts } from './shortcuts.mjs';
+
+const page = new URL('./index.html', import.meta.url);
+const overlayPage = new URL('./overlay.html', import.meta.url);
+const preload = fileURLToPath(new URL('./preload.cjs', import.meta.url));
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.whenReady().then(openApp).catch(error => {
+    dialog.showErrorBox('Sela tidak dapat dibuka', error.message);
+    app.quit();
+  });
+}
+
+async function openApp() {
+  const directory = join(app.getPath('userData'), 'local');
+  await mkdir(directory, { recursive: true });
+  const meetings = openMeetings(join(directory, 'meetings.sqlite'));
+  const profile = openProfile(join(directory, 'profile.sqlite'));
+  const modes = openModes(join(directory, 'modes.sqlite'));
+  const providers = providerSettings(join(directory, 'providers.json'), safeStorage);
+  const recaps = recapQueue(meetings, providers.llm, publishRecap);
+  const embeddings = historyEmbeddings(meetings, state => {
+    if (!win.isDestroyed()) win.webContents.send('sela:history-index-update', state);
+  });
+  const mirror = createPhoneMirror({ state: meetings.active, action: mirrorAction });
+  const google = googleCalendar(join(directory, 'calendar-google.bin'), safeStorage, url => shell.openExternal(url));
+  const outlook = outlookCalendar(join(directory, 'calendar-outlook.bin'), safeStorage, url => shell.openExternal(url));
+  const feed = calendarFeed(join(directory, 'calendar-feed.bin'), safeStorage, maxCalendarSize);
+  const calendar = openCalendar(join(directory, 'calendar.ics'), google, feed, outlook);
+  const browserCapture = captureQueue();
+  const screenCapture = screenContext(options => desktopCapturer.getSources(options));
+  const ocr = screenOcr();
+  const connector = noteConnectors(join(directory, 'notes-connector.json'), safeStorage);
+  const companion = createBrowserCompanion({
+    active: meetings.active,
+    attach(id, value) {
+      browserCapture.attach(id, value);
+      publishCapture(id);
+    },
+    onPair: () => { if (!win.isDestroyed()) win.webContents.send('sela:browser-paired'); },
+    onStatus: state => {
+      if (!state.connected && !win.isDestroyed()) revokeBrowserCapture();
+      if (!win.isDestroyed()) win.webContents.send('sela:browser-status-update', state);
+    },
+  });
+  const shortcuts = meetingShortcuts(globalShortcut, meetings.shortcuts() ?? defaultShortcuts, meetings.setShortcuts, {
+    overlay: toggleOverlay,
+    capture: () => { void captureWithFallback().catch(() => {}); },
+  });
+  let liveAudio;
+  let lastAuto;
+  let audioQuestion;
+  let liveRecaps;
+  app.once('will-quit', () => {
+    liveRecaps?.clear();
+    shortcuts.deactivate();
+    void mirror.stop();
+    void companion.stop();
+    google.close();
+    outlook.close();
+    ocr.cancel();
+    if (liveAudio?.stream) void liveAudio.stream.stop().catch(() => {});
+    liveAudio = undefined;
+    recaps.close();
+    embeddings.close();
+    meetings.close();
+    profile.close();
+    modes.close();
+  });
+  const win = new BrowserWindow({
+    title: 'Sela', width: 1150, height: 800, minWidth: 380, minHeight: 520,
+    show: false, backgroundColor: '#f4f5f9',
+    webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  liveRecaps = createLiveRecapScheduler({
+    meetings,
+    provider: providers.llm,
+    summarize: (meeting, config, template) => summarizeLiveMeeting(meeting, config, AbortSignal.timeout(90_000), undefined, template),
+    publish: (id, recap) => { if (!win.isDestroyed()) win.webContents.send('sela:live-recap-update', id, recap); },
+  });
+  win.removeMenu();
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', event => event.preventDefault());
+  let overlay;
+  const session = win.webContents.session;
+  const allowedRequest = (contents, details) =>
+    contents === win.webContents && details.isMainFrame && details.requestingUrl === page.href;
+  const allowedOverlay = (contents, details) =>
+    Boolean(overlay) && !overlay.isDestroyed() && contents === overlay.webContents &&
+    details.isMainFrame && details.requestingUrl === overlayPage.href;
+  session.setPermissionCheckHandler((contents, permission, _origin, details) => {
+    const main = allowedRequest(contents, details);
+    const panel = allowedOverlay(contents, details);
+    if (permission === 'media' && details.mediaType === 'audio') return main || panel;
+    return main && permission === 'display-capture' && process.platform === 'win32';
+  });
+  session.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const main = allowedRequest(contents, details);
+    const panel = allowedOverlay(contents, details);
+    const audio = permission === 'media' && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio';
+    callback((audio && (main || panel)) || (main && permission === 'display-capture' && process.platform === 'win32'));
+  });
+  session.setDisplayMediaRequestHandler(async (request, callback) => {
+    if (!request.userGesture || !request.audioRequested ||
+        request.frame !== win.webContents.mainFrame || request.frame?.url !== page.href) {
+      callback(null);
+      return;
+    }
+    try {
+      const screens = (await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })).slice(0, 6);
+      if (!screens.length) { callback(null); return; }
+      const answer = await dialog.showMessageBox(win, {
+        type: 'question', title: 'Izin audio sistem',
+        message: 'Pilih layar untuk mengambil audio sistem.',
+        detail: 'Sela memproses audio dari perangkat keluaran ini. Gambar layar tidak disimpan atau dikirim.',
+        buttons: [...screens.map((screen, index) => `Layar ${index + 1}: ${screen.name}`), 'Batal'],
+        defaultId: screens.length, cancelId: screens.length,
+      });
+      const screen = screens[answer.response];
+      callback(screen ? { video: screen, audio: 'loopback' } : null);
+    } catch {
+      callback(null);
+    }
+  });
+  function showWorkspace() {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+  app.on('second-instance', showWorkspace);
+  app.on('window-all-closed', () => app.quit());
+  let overlayCollapsed = false;
+  function publishOverlay(source) {
+    if (overlay && !overlay.isDestroyed() && overlay.webContents.mainFrame?.url === overlayPage.href) {
+      overlay.webContents.send('sela:overlay-update', meetings.active(), source);
+    }
+  }
+  function publishCapture(id) {
+    const meta = browserCapture.describe(id);
+    if (!win.isDestroyed()) win.webContents.send('sela:capture-update', id, meta);
+    if (overlay && !overlay.isDestroyed() && overlay.webContents.mainFrame?.url === overlayPage.href) {
+      overlay.webContents.send('sela:capture-update', id, meta);
+    }
+  }
+  function publishRecap(id, recap) {
+    embeddings.start();
+    if (!win.isDestroyed()) win.webContents.send('sela:recap-update', id, recap);
+  }
+  function processRecaps() {
+    void recaps.run().catch(error => console.error('Rangkuman tidak dapat diproses:', error.message));
+  }
+  handle('live-recap-generate', id => liveRecaps.run(id, false));
+  function clearCapture(id) {
+    browserCapture.clear(id);
+    publishCapture(id);
+  }
+  function focusOverlay() {
+    if (!overlay || overlay.isDestroyed()) return;
+    overlay.show();
+    overlay.webContents.send('sela:overlay-expand');
+  }
+  function toggleOverlay() {
+    if (!meetings.active()) return;
+    if (overlay?.isVisible()) {
+      if (overlayCollapsed) overlay.focus();
+      overlay.webContents.send('sela:overlay-toggle');
+    } else void openOverlay(true).catch(() => showWorkspace());
+  }
+  win.on('closed', () => { if (overlay && !overlay.isDestroyed()) overlay.close(); });
+
+  function handle(name, fn, surface = 'workspace') {
+    ipcMain.handle(`sela:${name}`, (event, ...args) => {
+      const expected = surface === 'overlay' ? overlay : win;
+      const url = surface === 'overlay' ? overlayPage.href : page.href;
+      if (!expected || expected.isDestroyed() || event.sender !== expected.webContents ||
+          event.senderFrame !== expected.webContents.mainFrame || event.senderFrame.url !== url) {
+        throw new Error('Permintaan tidak diizinkan.');
+      }
+      return fn(...args);
+    });
+  }
+  handle('list', (query, folder) => searchLibrary(meetings, embeddings, query, folder));
+  handle('get', meetings.get);
+  function start(title, event, notepad) {
+    const id = meetings.start(title, event, notepad);
+    shortcuts.activate();
+    return id;
+  }
+  handle('start', (title, matchCalendar, notepad) => {
+    const event = matchCalendar === true ? calendar.matchNow() : undefined;
+    return start(event?.title ?? title, event, notepad === true);
+  });
+  handle('resume', id => {
+    meetings.resume(id);
+    liveRecaps?.forget(id);
+    shortcuts.activate();
+    embeddings.start();
+    return id;
+  });
+  async function selectCalendarFile(title, filter, limit) {
+    const result = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [filter] });
+    if (result.canceled) return;
+    const file = await open(result.filePaths[0], 'r');
+    try {
+      const bytes = Buffer.alloc(limit + 1);
+      const { bytesRead } = await file.read(bytes);
+      if (bytesRead > limit) throw new Error('File kalender melebihi batas ukuran.');
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, bytesRead));
+    } finally { await file.close(); }
+  }
+  handle('calendar', force => calendar.refresh(force === true));
+  handle('calendar-import', async () => {
+    const data = await selectCalendarFile('Impor kalender', { name: 'iCalendar', extensions: ['ics'] }, maxCalendarSize);
+    if (data !== undefined) return calendar.import(data);
+  });
+  handle('calendar-google', async () => {
+    const data = await selectCalendarFile('Pilih klien Google OAuth Desktop', { name: 'Google OAuth', extensions: ['json'] }, 32_000);
+    if (data === undefined) return;
+    let config;
+    try { config = JSON.parse(data); }
+    catch { throw new Error('File Google OAuth tidak valid.'); }
+    return calendar.connect(googleDesktopClient(config));
+  });
+  handle('calendar-cancel-google', google.cancel);
+  handle('calendar-disconnect', calendar.disconnect);
+  handle('calendar-outlook', calendar.connectOutlook);
+  handle('calendar-cancel-outlook', outlook.cancel);
+  handle('calendar-disconnect-outlook', calendar.disconnectOutlook);
+  handle('calendar-subscribe', calendar.subscribe);
+  handle('calendar-unsubscribe', calendar.unsubscribe);
+  handle('calendar-remove', calendar.remove);
+  handle('calendar-join', id => {
+    const { join } = calendar.get(id);
+    if (!join) throw new Error('Acara tidak memiliki tautan panggilan yang didukung.');
+    return shell.openExternal(join);
+  });
+  handle('calendar-start', id => {
+    const event = calendar.get(id);
+    return start(event.title, event);
+  });
+  handle('save', (id, notes, transcript) => {
+    meetings.save(id, notes, liveAudio?.id === id ? meetings.get(id).transcript : transcript);
+    embeddings.start();
+    publishOverlay();
+    liveRecaps?.schedule(id);
+    return meetings.recap(id);
+  });
+  handle('recap-setting', meetings.recapEnabled);
+  handle('recap-enable', meetings.setRecapEnabled);
+  handle('live-recap-setting', meetings.liveRecapEnabled);
+  handle('live-recap-enable', meetings.setLiveRecapEnabled);
+  handle('web-search-setting', meetings.webSearchEnabled);
+  handle('web-search-enable', meetings.setWebSearchEnabled);
+  handle('recap-templates', meetings.customTemplates);
+  function publishTemplates() {
+    if (!win.isDestroyed()) win.webContents.send('sela:templates-update');
+  }
+  handle('recap-template-add', input => {
+    const template = meetings.addCustomTemplate(input);
+    publishTemplates();
+    return template;
+  });
+  handle('recap-template-remove', id => {
+    const result = meetings.removeCustomTemplate(id);
+    publishTemplates();
+    return result;
+  });
+  handle('folders', meetings.folders);
+  handle('meeting-folder', meetings.setFolder);
+  handle('overlay-protection', meetings.overlayProtection);
+  handle('overlay-protection-enable', enabled => {
+    const value = meetings.setOverlayProtection(enabled);
+    if (overlay && !overlay.isDestroyed()) overlay.setContentProtection(value);
+    return value;
+  });
+  handle('recap-template', (id, template) => {
+    const result = meetings.setRecapTemplate(id, template);
+    embeddings.start();
+    return result;
+  });
+  handle('recap-generate', id => {
+    const recap = meetings.queueRecap(id);
+    processRecaps();
+    return recap;
+  });
+  handle('end', async id => {
+    if (liveAudio?.id === id) await stopLive(id).catch(() => {});
+    meetings.end(id);
+    liveRecaps?.clear();
+    liveRecaps?.forget(id);
+    if (lastAuto?.id === id) lastAuto = undefined;
+    if (audioQuestion?.id === id) audioQuestion = undefined;
+    screenCapture.clear();
+    ocr.cancel();
+    clearCapture(id);
+    if (!meetings.active()) {
+      shortcuts.deactivate();
+      overlay?.close();
+      showWorkspace();
+    }
+    processRecaps();
+    embeddings.start();
+  });
+  async function stopLive(id) {
+    if (!liveAudio || liveAudio.id !== id) return;
+    const audio = liveAudio;
+    try { await audio.stream?.stop(); }
+    finally {
+      if (liveAudio === audio) liveAudio = undefined;
+      if (audioQuestion?.id === id) audioQuestion = undefined;
+    }
+  }
+  function publishTranscript(id, source, line) {
+    if (source === 'Sistem') {
+      audioQuestion = { id, question: latestSystemQuestion(line, source, '') };
+    }
+    publishOverlay(source);
+    if (!win.isDestroyed()) win.webContents.send('sela:live-transcript', id, line);
+    liveRecaps?.schedule(id);
+  }
+  handle('speech-stop', stopLive);
+  handle('speech-start', async (id, separate, system) => {
+    if (typeof separate !== 'boolean' || typeof system !== 'boolean' || (separate && !system) ||
+        !meetings.isActive(id) || liveAudio) throw new Error('Transkripsi hanya tersedia untuk satu rapat aktif.');
+    const audio = liveAudio = { id };
+    try {
+      const config = await providers.speech();
+      if (liveAudio !== audio || !meetings.isActive(id)) throw new Error('Transkripsi dibatalkan.');
+      audio.config = config;
+      if (separate && config.provider !== 'deepgram') throw new Error('Pemisahan pembicara audio sistem memerlukan Deepgram di Pengaturan.');
+      if (!system || config.provider !== 'deepgram') return false;
+      const number = separate ? numberSpeakers(meetings.get(id).transcript) : undefined;
+      audio.stream = liveSpeech(config.key, lines => {
+        if (liveAudio !== audio || !meetings.isActive(id)) return;
+        const text = meetings.appendTranscript(id, lines.join('\n'));
+        publishTranscript(id, 'Sistem', text);
+      }, error => {
+        if (liveAudio === audio && !win.isDestroyed()) win.webContents.send('sela:live-speech-error', id, error.message);
+      }, undefined, number, separate);
+      await audio.stream.ready;
+      return true;
+    } catch (error) {
+      if (liveAudio === audio) liveAudio = undefined;
+      throw error;
+    }
+  });
+  handle('transcribe', async (id, source, pcm) => {
+    if (source !== 'Sistem' && source !== 'Mikrofon') throw new Error('Sumber audio tidak valid.');
+    if (!meetings.isActive(id) || liveAudio?.id !== id || !liveAudio.config) throw new Error('Mulai transkripsi untuk rapat aktif.');
+    const session = liveAudio;
+    if (source === 'Sistem' && session.stream) {
+      liveAudio.stream.audio(pcm);
+      return '';
+    }
+    const text = await transcribeChunk(pcm, session.config);
+    if (!text || session !== liveAudio || !meetings.isActive(id)) return '';
+    const line = meetings.appendTranscript(id, `${source}: ${text}`);
+    publishTranscript(id, source, line);
+  });
+  let importing = false;
+  async function importDocument(name, bytes, store) {
+    if (importing) throw new Error('Tunggu sampai file referensi sebelumnya selesai.');
+    importing = true;
+    try {
+      const text = await extractReference(name, bytes);
+      return store(text);
+    } finally {
+      importing = false;
+    }
+  }
+  handle('add-reference', (id, name, bytes) => {
+    meetings.isActive(id);
+    return importDocument(name, bytes, text => meetings.addReference(id, name, text));
+  });
+  handle('add-project', async (id, url) => {
+    meetings.isActive(id);
+    const brief = await projectBrief(url);
+    return meetings.addReference(id, brief.name, brief.content);
+  });
+  handle('remove-reference', meetings.removeReference);
+  function publishModes() {
+    if (!win.isDestroyed()) win.webContents.send('sela:mode-options-changed');
+    if (overlay && !overlay.isDestroyed() && overlay.webContents.mainFrame?.url === overlayPage.href) {
+      overlay.webContents.send('sela:mode-options-changed');
+    }
+  }
+  handle('mode-options', modes.list);
+  handle('overlay-mode-options', modes.list, 'overlay');
+  handle('mode-details', modes.get);
+  handle('mode-save', (...args) => {
+    const result = modes.save(...args);
+    publishModes();
+    return result;
+  });
+  handle('mode-remove', id => { modes.remove(id); publishModes(); });
+  handle('mode-attach', (id, name, bytes) => importDocument(name, bytes, text => modes.attach(id, name, text)));
+  handle('mode-unlink', modes.unlink);
+  handle('profile', profile.view);
+  handle('connector', connector.view);
+  handle('connector-save', connector.save);
+  handle('connector-clear', connector.clear);
+  handle('connector-send', (id, destination, includeTranscript, includeRecap) => connector.send(meetings.get(id), destination, includeTranscript, includeRecap));
+  handle('profile-enable', profile.enable);
+  handle('profile-resume', (name, bytes) =>
+    importDocument(name, bytes, text => profile.save('resume', name, text)));
+  handle('profile-role', value => {
+    if (typeof value !== 'string' || value.length > 6_000) throw new Error('Deskripsi pekerjaan maksimal 6.000 karakter.');
+    return profile.save('role', 'Deskripsi pekerjaan', value);
+  });
+  handle('profile-project', async url => {
+    const brief = await projectBrief(url);
+    return profile.save('project', brief.name, brief.content);
+  });
+  handle('profile-company-search', query => companySearch(query));
+  handle('profile-company-save', async key => {
+    const source = await companySource(key);
+    return profile.save('company', source.name, source.content);
+  });
+  handle('profile-remove', profile.remove);
+  handle('profile-preparation', profile.preparation);
+  handle('profile-preparation-remove', profile.removePreparation);
+  handle('profile-prepare', async (task, detail) => {
+    const question = preparationQuestion(task, detail);
+    const sources = profile.preparationContext().filter(source => task !== 'company' || ['company', 'role'].includes(source.kind));
+    const needRole = task === 'role' || task === 'letter' || task === 'match';
+    if (task === 'company' && !sources.some(source => source.kind === 'company')) {
+      throw new Error('Pilih sumber Company Intel terlebih dahulu.');
+    }
+    if (needRole && !sources.some(source => source.kind === 'role')) {
+      throw new Error('Simpan deskripsi pekerjaan sebelum menjalankan persiapan ini.');
+    }
+    if (needRole && !sources.some(source => source.kind === 'resume' || source.kind === 'project')) {
+      throw new Error('Tambahkan CV atau proyek agar analisis memiliki bukti pengalaman Anda.');
+    }
+    if (task === 'negotiation' && !detail.trim()) throw new Error('Isi konteks tawaran sebelum menyiapkan respons.');
+    const config = await providers.llm();
+    const answer = await askMeeting({
+      meeting: { title: 'Persiapan wawancara', notes: '', transcript: '', answers: [] },
+      question, config, length: 'long', mode: 'job', profile: sources, scope: 'preparation',
+    });
+    const structured = task === 'match' ? parseMatchScore(answer) : null;
+    return { answer, structured, profile: profile.savePreparation(task, detail, answer, structured) };
+  });
+  const models = async () => {
+    const config = await providers.llm();
+    const listed = await providerModels(config).catch(() => []);
+    return [...new Set([config.model, ...listed])].slice(0, 100);
+  };
+  handle('providers', providers.view);
+  handle('save-provider', async (section, values) => {
+    const result = await providers.save(section, values);
+    if (section === 'llm' && overlay?.webContents.mainFrame?.url === overlayPage.href) {
+      overlay.webContents.send('sela:models-changed');
+    }
+    return result;
+  });
+  handle('shortcuts', shortcuts.view);
+  handle('save-shortcuts', shortcuts.configure);
+  handle('phone-status', mirror.status);
+  handle('phone-configure', mirror.configure);
+  handle('phone-pair', mirror.pair);
+  handle('phone-reset', mirror.reset);
+  handle('browser-status', companion.status);
+  handle('browser-configure', async enabled => {
+    const state = await companion.configure(enabled);
+    if (!state.enabled) revokeBrowserCapture();
+    return state;
+  });
+  handle('browser-pair', companion.pair);
+  handle('browser-reset', companion.reset);
+  function revokeBrowserCapture() {
+    const id = meetings.active()?.id;
+    browserCapture.clearBrowser(id);
+    publishCapture(id);
+  }
+  async function captureCoding(id) {
+    if (!meetings.isActive(id)) throw new Error('Rapat sudah tidak aktif.');
+    const section = meetings.section(id);
+    const content = await companion.requestCoding(id);
+    if (!meetings.isActive(id) || section !== meetings.section(id)) throw new Error('Rapat sudah berubah. Ambil konteks lagi.');
+    if (!content) return false;
+    browserCapture.attachCoding(id, content);
+    publishCapture(id);
+    return true;
+  }
+  handle('browser-capture', browserCapture.describe);
+  handle('browser-capture-coding', captureCoding);
+  handle('browser-clear', clearCapture);
+  handle('screen-sources', id => {
+    if (!meetings.isActive(id)) throw new Error('Mulai rapat sebelum mengambil tangkapan layar.');
+    return screenCapture.sources();
+  });
+  handle('screen-preview', (id, source) => {
+    if (!meetings.isActive(id)) throw new Error('Rapat sudah tidak aktif.');
+    return screenCapture.preview(id, source);
+  });
+  handle('screen-attach', (id, region) => {
+    if (!meetings.isActive(id)) throw new Error('Rapat sudah tidak aktif.');
+    browserCapture.attachImage(id, () => screenCapture.crop(id, region));
+    publishCapture(id);
+  });
+  handle('screen-ocr', (id, region, language) => {
+    if (!meetings.isActive(id)) throw new Error('Mulai rapat sebelum membaca teks layar.');
+    return ocr.recognize(screenCapture.readCrop(id, region), language);
+  });
+  handle('screen-cancel', () => {
+    screenCapture.clear();
+    ocr.cancel();
+  });
+  handle('overlay-browser-capture', browserCapture.describe, 'overlay');
+  handle('overlay-browser-clear', clearCapture, 'overlay');
+  handle('models', models);
+  let askingHistory = false;
+  handle('history-index-state', embeddings.status);
+  handle('history-index-configure', embeddings.configure);
+  handle('history-ask', async (question, previous) => {
+    if (askingHistory) throw new Error('Tunggu jawaban riwayat yang sedang diproses.');
+    askingHistory = true;
+    try { return await answerHistory(meetings, providers.llm, question, previous, undefined, embeddings.search); }
+    finally { askingHistory = false; }
+  });
+  async function liveWebSearch(question, signal) {
+    if (!meetings.webSearchEnabled()) return undefined;
+    try {
+      const results = await webSearch(question, { endpoint: process.env.SELA_WEB_SEARCH_URL, signal });
+      return { query: question, results };
+    } catch (error) {
+      return { query: question, results: [], error: error.message };
+    }
+  }
+  async function answer(id, question, model, length, mode, useHistory, onPartial, manual = false, smart = false) {
+    const meeting = meetings.get(id);
+    const modeContext = modes.context(mode, question);
+    const history = useHistory === true ? meetings.sources(id, question) : [];
+    const references = meetings.referenceText(id, question);
+    const searching = liveWebSearch(question);
+    const config = withModel(await providers.llm(), model);
+    let capture = manual ? browserCapture.take(id) : undefined;
+    let coding;
+    if (manual && smart && !capture && !browserCapture.describe(id) && meeting.ended_at === null && companion.status().smart) {
+      coding = await companion.requestCoding(id, 450);
+      if (!meetings.isActive(id)) throw new Error('Rapat sudah tidak aktif.');
+      capture = browserCapture.take(id);
+    }
+    const context = capture?.content ?? coding ?? undefined;
+    try {
+      const answer = await askMeeting({
+        meeting, question, config, length, mode, modeContext, history, references, profile: profile.meetingContext(question),
+        browser: context?.images ? undefined : context, images: context?.images, webSearch: await searching, onPartial,
+      });
+      meetings.addAnswer(id, question, answer, model);
+      capture?.settle(true);
+    } catch (error) {
+      capture?.settle(false);
+      throw error;
+    } finally {
+      if (capture) publishCapture(id);
+    }
+    publishOverlay();
+    return meetings.get(id).answers;
+  }
+  async function mirrorAction(values, onPartial) {
+    const meeting = meetings.active();
+    if (!meeting || meeting.id !== values?.id) throw new Error('Buka kembali rapat aktif di Phone Mirror.');
+    if (values.action === 'show-panel') return openOverlay(false);
+    if (values.action === 'hide-panel') {
+      if (!overlay?.isDestroyed()) overlay?.webContents.send('sela:overlay-collapse');
+      return;
+    }
+    const question = values.action === 'ask' ? values.question : quickActions.get(values.action);
+    if (typeof question !== 'string' || !question.trim() || question.length > 4_000) throw new Error('Isi pertanyaan, maksimum 4.000 karakter.');
+    const model = (await providers.llm()).model;
+    const answers = await answer(meeting.id, question, model, 'short', 'general', false, onPartial);
+    if (!win.isDestroyed()) win.webContents.send('sela:answers-update', meeting.id, answers);
+  }
+  handle('ask', (id, question, model, length, mode, useHistory, smart) => answer(id, question, model, length, mode, useHistory, text => {
+    if (!win.isDestroyed()) win.webContents.send('sela:answer-progress', id, text);
+  }, true, smart === true));
+  async function openOverlay(hideWorkspace) {
+    if (!meetings.active()) throw new Error('Mulai rapat sebelum membuka panel.');
+    if (overlay && !overlay.isDestroyed()) {
+      if (hideWorkspace) win.hide();
+      focusOverlay();
+      return;
+    }
+    const { workArea } = screen.getDisplayMatching(win.getBounds());
+    const width = Math.min(720, workArea.width);
+    const panel = new BrowserWindow({
+      title: 'Sela · Panel rapat', width, height: 208, frame: false,
+      x: workArea.x + Math.round((workArea.width - width) / 2), y: workArea.y + 24,
+      transparent: true, resizable: false, alwaysOnTop: true, show: false, skipTaskbar: true,
+      webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    overlay = panel;
+    overlayCollapsed = false;
+    panel.setContentProtection(meetings.overlayProtection());
+    panel.removeMenu();
+    panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    panel.webContents.on('will-navigate', event => event.preventDefault());
+    panel.once('closed', () => { if (overlay === panel) overlay = undefined; });
+    try {
+      await panel.loadURL(overlayPage.href);
+    } catch (error) {
+      if (!panel.isDestroyed()) panel.close();
+      throw error;
+    }
+    if (!panel.isDestroyed()) {
+      if (hideWorkspace) win.hide();
+      panel.show();
+    }
+  }
+  if (meetings.active()) shortcuts.activate();
+  handle('overlay-open', () => openOverlay(true));
+  handle('overlay-state', meetings.active, 'overlay');
+  handle('overlay-size', (height, collapsed) => {
+    if (!Number.isSafeInteger(height)) return;
+    const bounds = overlay.getBounds();
+    const { workArea } = screen.getDisplayMatching(bounds);
+    overlayCollapsed = collapsed === true;
+    const width = Math.min(overlayCollapsed ? 248 : 720, workArea.width);
+    const x = Math.max(workArea.x, Math.min(
+      bounds.x + Math.round((bounds.width - width) / 2), workArea.x + workArea.width - width));
+    const maxHeight = Math.max(60, workArea.height - 32);
+    const nextHeight = Math.max(40, Math.min(height, maxHeight, 640));
+    const y = Math.max(workArea.y, Math.min(bounds.y, workArea.y + workArea.height - nextHeight));
+    if (bounds.height !== nextHeight || bounds.y !== y || bounds.width !== width) {
+      overlay.setBounds({ x, y, width, height: nextHeight });
+    }
+  }, 'overlay');
+  handle('overlay-workspace', () => {
+    showWorkspace();
+    win.webContents.send('sela:show-active', meetings.active()?.id);
+  }, 'overlay');
+  handle('overlay-model-settings', () => {
+    showWorkspace();
+    win.webContents.send('sela:open-settings');
+  }, 'overlay');
+  function openScreenWorkspace() {
+    const id = meetings.active()?.id;
+    if (!id) throw new Error('Mulai rapat sebelum mengambil tangkapan layar.');
+    showWorkspace();
+    win.webContents.send('sela:show-active', id, 'screen');
+  }
+  handle('overlay-screen', openScreenWorkspace, 'overlay');
+  let capturingShortcut = false;
+  async function captureWithFallback() {
+    const id = meetings.active()?.id;
+    if (!id) throw new Error('Mulai rapat sebelum mengambil konteks tab.');
+    if (capturingShortcut) return false;
+    capturingShortcut = true;
+    try {
+      if (await captureCoding(id)) {
+        if (!overlay?.isVisible()) await openOverlay(false);
+        else if (overlayCollapsed) focusOverlay();
+        return true;
+      }
+      openScreenWorkspace();
+      return false;
+    } finally { capturingShortcut = false; }
+  }
+  handle('overlay-browser-capture-coding', captureWithFallback, 'overlay');
+  handle('overlay-end-request', id => {
+    if (!meetings.isActive(id)) throw new Error('Rapat sudah tidak aktif.');
+    win.webContents.send('sela:overlay-end-request', id);
+  }, 'overlay');
+  handle('overlay-models', models, 'overlay');
+  handle('overlay-dictate', async pcm => {
+    if (!(pcm instanceof ArrayBuffer) || pcm.byteLength < 2 || pcm.byteLength % 2 || pcm.byteLength > 16_000 * 2 * 15) {
+      throw new Error('Rekaman dikte tidak valid. Maksimum 15 detik.');
+    }
+    const config = await providers.speech();
+    return transcribeChunk(pcm, config);
+  }, 'overlay');
+  async function overlayAnswer(id, question, model, length, mode, manual, smart) {
+    if (!meetings.isActive(id)) throw new Error('Rapat sudah tidak aktif.');
+    const panel = overlay;
+    const answers = await answer(id, question, model, length, mode, false, text => {
+      if (panel && !panel.isDestroyed()) panel.webContents.send('sela:overlay-answer-progress', id, text);
+    }, manual, smart);
+    if (!win.isDestroyed()) win.webContents.send('sela:answers-update', id, answers);
+    return answers.at(-1);
+  }
+  handle('overlay-ask', (id, question, model, length, mode, smart) => overlayAnswer(id, question, model, length, mode, true, smart === true), 'overlay');
+  handle('overlay-auto', async (id, question, model, length, mode) => {
+    if (!question || audioQuestion?.id !== id || audioQuestion.question !== question ||
+        (lastAuto?.id === id && lastAuto.question === question) || !meetings.isActive(id)) return null;
+    const panel = overlay;
+    const section = meetings.section(id);
+    const signal = AbortSignal.timeout(30_000);
+    const current = () => overlay === panel && !panel.isDestroyed() && meetings.isActive(id) && meetings.section(id) === section;
+    lastAuto = { id, question };
+    const config = withModel(await providers.llm(), model);
+    if (!current()) return null;
+    const references = meetings.referenceText(id, question);
+    const profileContext = profile.meetingContext(question);
+    const search = await liveWebSearch(question, signal);
+    if (!current()) return null;
+    const meeting = meetings.get(id);
+    const text = await autoReply({
+      config, question, length, mode, modeContext: modes.context(mode, question), transcript: meeting.transcript, signal,
+      references, notes: meeting.notes, profile: profileContext, webSearch: search,
+      onPartial: partial => {
+        if (current()) panel.webContents.send('sela:overlay-answer-progress', id, partial);
+      },
+    });
+    if (!text || !current()) return null;
+    meetings.addAnswer(id, question, text, model);
+    const answers = meetings.get(id).answers;
+    publishOverlay();
+    if (!win.isDestroyed()) win.webContents.send('sela:answers-update', id, answers);
+    return answers.at(-1);
+  }, 'overlay');
+  handle('copy-markdown', id => {
+    clipboard.writeText(meetingMarkdown(meetings.get(id)));
+    return true;
+  });
+  handle('export', async (id, format) => {
+    const name = exportFormats.get(format);
+    if (!name) throw new Error('Pilih format ekspor yang tersedia.');
+    const meeting = meetings.get(id);
+    const selection = await dialog.showSaveDialog(win, {
+      title: 'Ekspor rapat', defaultPath: `rapat-${meeting.id}.${format}`,
+      filters: [{ name, extensions: [format] }],
+    });
+    if (selection.canceled) return false;
+    const body = renderMeetingExport(meeting, format);
+    await writeFile(selection.filePath, format === 'pdf' ? await meetingPdf(BrowserWindow, body) : body, 'utf8');
+    return true;
+  });
+  win.once('ready-to-show', () => win.show());
+  await win.loadURL(page.href);
+  processRecaps();
+  embeddings.start();
+}

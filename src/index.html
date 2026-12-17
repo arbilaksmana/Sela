@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>Sela · Ruang kerja rapat</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./renderer.mjs"></script>
+  <script type="module" src="./profile-ui.mjs"></script>
+  <script type="module" src="./phone-settings.mjs"></script>
+  <script type="module" src="./browser-settings.mjs"></script>
+  <script type="module" src="./modes-ui.mjs"></script>
+  <script type="module" src="./recap-templates-ui.mjs"></script>
+</head>
+<body>
+  <header class="topbar">
+    <form id="search" role="search">
+      <label class="sr-only" for="query">Cari judul, catatan, transkrip, atau rangkuman</label>
+      <div class="search-row">
+        <button type="submit" class="icon-button" aria-label="Cari rapat"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg></button>
+        <input id="query" type="search" placeholder="Cari rapat…" maxlength="200">
+        <button id="open-history-chat" class="icon-button" type="button" aria-label="Tanya riwayat rapat" title="Tanya riwayat rapat"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a7 7 0 0 1-7 7H9l-5 3v-6a7 7 0 0 1 6-11h3a7 7 0 0 1 7 7Z"/><path d="M10 9a2 2 0 1 1 3 1.7c-.8.4-1 1-1 1.8m0 2.5h.01"/></svg></button>
+      </div>
+    </form>
+    <div class="topbar-actions">
+      <button id="open-profile" class="icon-button toolbar-button" type="button" aria-label="Buka Profile Intelligence" title="Profile Intelligence">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.2"/><path d="M5 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg>
+      </button>
+      <button id="open-settings" class="icon-button toolbar-button" type="button" aria-label="Buka pengaturan" title="Pengaturan">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m10 3-.5 2.3-2 .9-2-.9-2 3.4 1.7 1.5v2.4l-1.7 1.5 2 3.4 2-.8 2 .8L10 20h4l.5-2.5 2-.8 2 .8 2-3.4-1.7-1.5v-2.4l1.7-1.5-2-3.4-2 .9-2-.9L14 3z"/></svg>
+      </button>
+    </div>
+  </header>
+  <div class="layout">
+    <main id="workspace" aria-label="Ruang kerja">
+      <section id="new-meeting" aria-labelledby="home-title">
+        <form id="create">
+          <div class="launcher-heading">
+            <h1 id="home-title">Sela</h1>
+            <button class="primary launcher-start"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 5 4-5 4z"/></svg><span>Mulai rapat</span></button>
+          </div>
+          <div class="launcher-panels">
+            <section class="launcher-session">
+              <h2>Asisten rapat</h2>
+              <p>Ajukan pertanyaan dari panel mengambang, tanpa menutup aplikasi rapat.</p>
+              <details>
+                <summary>Beri judul sebelum mulai</summary>
+                <label for="title">Judul rapat</label>
+                <input id="title" maxlength="120">
+              </details>
+              <div class="actions">
+                <button id="start-notepad" type="submit">Mulai catatan</button>
+                <button id="setup-audio" type="button">Atur transkripsi</button>
+              </div>
+            </section>
+            <section class="launcher-calendar" aria-labelledby="calendar-title">
+              <h2 id="calendar-title">Rapat mendatang</h2>
+              <p id="calendar-state" role="status">Memuat kalender…</p>
+              <ul id="calendar-events"></ul>
+              <div class="actions">
+                <button id="setup-calendar" type="button">Atur kalender</button>
+                <button id="refresh-calendar" type="button" hidden>Muat ulang</button>
+              </div>
+            </section>
+          </div>
+        </form>
+      </section>
+      <section id="meeting" aria-labelledby="meeting-title" hidden>
+        <div class="meeting-header">
+          <div><p id="meeting-state" class="kicker"></p><h1 id="meeting-title" tabindex="-1"></h1></div>
+          <div class="actions"><button class="primary" id="resume-meeting" type="button" hidden>Lanjutkan rapat</button><button id="overlay" type="button">Buka panel mengambang</button><button id="new" type="button">Kembali ke riwayat</button></div>
+        </div>
+        <p id="meeting-calendar" class="field-hint" hidden></p>
+        <div class="meeting-folder">
+          <label for="meeting-folder">Folder</label>
+          <input id="meeting-folder" list="folder-options" maxlength="60" placeholder="Tanpa folder" autocomplete="off">
+          <datalist id="folder-options"></datalist>
+        </div>
+        <form id="record">
+          <div class="paper">
+            <div class="notes-field">
+              <label for="notes">Catatan</label>
+              <textarea id="notes" maxlength="100000" rows="7" aria-autocomplete="list" aria-controls="notes-slash" aria-expanded="false" aria-describedby="notes-hint"></textarea>
+              <p id="notes-hint" class="field-hint">Ketik / untuk menyisipkan bagian templat.</p>
+              <ul id="notes-slash" class="slash-menu" role="listbox" aria-label="Sisipkan templat" hidden></ul>
+            </div>
+            <div><label for="transcript">Transkrip</label><textarea id="transcript" maxlength="500000" rows="7" placeholder="Tempel atau ketik transkrip di sini."></textarea></div>
+          </div>
+          <div class="actions"><button class="primary">Simpan</button><button id="name-speakers" type="button" hidden>Beri nama pembicara</button><button id="end" type="button">Akhiri rapat</button><button id="copy-markdown" type="button">Salin Markdown</button><button id="export" type="button">Ekspor rapat</button><button id="share-notes" type="button" hidden>Bagikan catatan</button></div>
+        </form>
+        <section id="live-recap" aria-labelledby="live-recap-title" hidden>
+          <div class="recap-header">
+            <h2 id="live-recap-title">Ringkasan langsung</h2>
+            <button id="live-recap-generate" type="button">Ringkas sekarang</button>
+          </div>
+          <p class="field-hint">Ringkasan sementara dari catatan dan cuplikan transkrip terbaru. Memakai model dan templat yang dipilih.</p>
+          <p id="live-recap-state" role="status" tabindex="-1"></p>
+          <div id="live-recap-body" class="formatted-answer" hidden></div>
+        </section>
+        <fieldset id="capture" hidden>
+          <legend>Transkripsi langsung</legend>
+          <label class="check"><input id="microphone" type="checkbox" checked> Mikrofon</label>
+          <label class="check"><input id="system" type="checkbox"> Audio sistem</label>
+          <label class="check"><input id="separate-speakers" type="checkbox" disabled> Bedakan pembicara audio sistem (Deepgram)</label>
+          <p>Minta izin peserta sebelum memulai. Audio diproses oleh penyedia transkripsi pilihan Anda. Sela menyimpan teks transkrip.</p>
+          <button id="capture-toggle" type="button">Mulai transkripsi</button>
+          <output id="capture-state" role="status"></output>
+        </fieldset>
+        <section id="meeting-recap" aria-labelledby="meeting-recap-title" hidden>
+          <div class="recap-header">
+            <h2 id="meeting-recap-title">Rangkuman AI</h2>
+            <button id="generate-recap" type="button">Buat rangkuman</button>
+          </div>
+          <p id="recap-privacy" class="field-hint">Rangkuman memakai model pilihan Anda. Jika Anda memakai model cloud, catatan dan transkrip dikirim ke penyedia tersebut.</p>
+          <label for="recap-template">Templat rangkuman</label>
+          <select id="recap-template" aria-describedby="recap-template-sections"></select>
+          <p id="recap-template-sections" class="field-hint"></p>
+          <p id="recap-state" role="status" tabindex="-1"></p>
+          <p id="recap-error" role="alert"></p>
+          <div id="recap-body" class="formatted-answer" hidden></div>
+        </section>
+        <section class="assistant" aria-labelledby="assistant-title">
+          <h2 id="assistant-title">Tanya asisten</h2>
+          <p>Pertanyaan dan konteks rapat dikirim ke model yang Anda pilih di Pengaturan.</p>
+          <div class="actions context-actions">
+            <button id="open-screen" type="button">Ambil tangkapan layar</button>
+            <button id="capture-coding" type="button">Ambil konteks tab coding</button>
+          </div>
+          <form id="references">
+            <label for="reference">File referensi · TXT, Markdown, PDF, atau DOCX</label>
+            <div class="row"><input id="reference" type="file" accept=".txt,.md,.pdf,.docx" required><button>Tambahkan file</button></div>
+          </form>
+          <form id="projects">
+            <label for="project-url">Project Intel · URL repositori GitHub publik</label>
+            <div class="row"><input id="project-url" type="url" placeholder="https://github.com/owner/repo" maxlength="300" required><button>Tambahkan proyek</button></div>
+          </form>
+          <ul id="reference-list" aria-label="Referensi rapat"></ul>
+          <div class="capture-chip" id="browser-capture" hidden>
+            <span id="browser-capture-label" role="status"></span>
+            <button id="browser-capture-clear" type="button">Lepas cuplikan</button>
+          </div>
+          <form id="ask">
+            <div class="paper">
+              <div><label for="model">Model jawaban</label><div class="row"><select id="model" required><option value="">Pilih model</option></select><button id="model-refresh" type="button">Muat model</button></div></div>
+              <div><label for="length">Panjang jawaban</label><select id="length"></select></div>
+              <div><label for="mode">Mode asisten</label><select id="mode"></select></div>
+            </div>
+            <label class="check"><input id="memory" type="checkbox"> Sertakan kutipan dari riwayat rapat</label>
+            <label for="question">Pertanyaan</label><textarea id="question" rows="2" maxlength="4000" required></textarea>
+            <div class="actions assistant-actions">
+              <button class="primary">Ajukan pertanyaan</button>
+              <button type="button" id="recap">Ringkas rapat</button>
+              <button type="button" id="actions">Daftar tindak lanjut</button>
+              <button type="button" id="follow-up">Draf email tindak lanjut</button>
+            </div>
+          </form>
+          <div id="answer-preview" class="answer-preview formatted-answer" hidden></div>
+          <ol id="answers" aria-label="Jawaban asisten"></ol>
+        </section>
+      </section>
+      <p id="status" role="status" aria-live="polite"></p>
+      <p id="error" role="alert"></p>
+    </main>
+    <aside id="history" aria-labelledby="history-title">
+      <h2 id="history-title">Riwayat rapat</h2>
+      <label class="sr-only" for="folder-filter">Saring folder</label>
+      <select id="folder-filter"><option value="">Semua folder</option><option value="none">Tanpa folder</option></select>
+      <p id="history-state" role="status">Memuat riwayat…</p>
+      <div id="meetings"></div>
+    </aside>
+  </div>
+  <dialog id="speaker-dialog" class="settings" aria-labelledby="speaker-title">
+    <div class="settings-header">
+      <h2 id="speaker-title">Beri nama pembicara</h2>
+      <form method="dialog"><button class="icon-button" aria-label="Tutup penamaan pembicara"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+    </div>
+    <form id="speaker-form" class="settings-content">
+      <label for="speaker-number">Label di transkrip</label>
+      <select id="speaker-number" autofocus></select>
+      <label for="speaker-name">Nama pembicara</label>
+      <input id="speaker-name" maxlength="80" list="speaker-attendees" aria-describedby="speaker-hint speaker-error" autocomplete="off">
+      <datalist id="speaker-attendees"></datalist>
+      <p id="speaker-hint" class="field-hint">Pilih nama hanya jika Anda mengenali pembicaranya. Kosongkan untuk kembali ke label bernomor.</p>
+      <p id="speaker-error" role="alert"></p>
+      <button id="speaker-save" class="primary">Simpan nama</button>
+    </form>
+  </dialog>
+  <dialog id="export-dialog" class="settings" aria-labelledby="export-title">
+    <div class="settings-header">
+      <h2 id="export-title">Ekspor rapat</h2>
+      <form method="dialog"><button class="icon-button" aria-label="Tutup ekspor"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+    </div>
+    <form id="export-form" class="settings-content" method="dialog">
+      <p id="export-hint">Simpan catatan, transkrip, rangkuman terkini dan jawaban asisten ke file. Sela tidak mengirim file ke layanan lain.</p>
+      <label for="export-format">Format file</label>
+      <select id="export-format" aria-describedby="export-hint" autofocus>
+        <option value="md">Markdown (.md)</option>
+        <option value="json">JSON (.json)</option>
+        <option value="txt">Teks biasa (.txt)</option>
+        <option value="html">HTML (.html)</option>
+        <option value="pdf">PDF (.pdf)</option>
+      </select>
+      <button class="primary">Pilih lokasi simpan</button>
+    </form>
+  </dialog>
+  <dialog id="history-chat" class="settings" aria-labelledby="history-chat-title">
+    <div class="settings-header">
+      <h2 id="history-chat-title">Tanya riwayat rapat</h2>
+      <form method="dialog"><button class="icon-button" aria-label="Tutup tanya riwayat"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+    </div>
+    <div class="settings-content">
+      <p id="history-chat-hint">Sela mencari di rapat yang sudah selesai dan mengirim cuplikan yang relevan ke model pilihan Anda.</p>
+      <ol id="history-turns" aria-label="Percakapan tentang riwayat rapat"></ol>
+      <form id="history-ask">
+        <label for="history-question">Pertanyaan tentang rapat sebelumnya</label>
+        <textarea id="history-question" rows="2" maxlength="4000" required aria-describedby="history-chat-hint" aria-errormessage="history-chat-error" placeholder="Apa keputusan tentang peluncuran?"></textarea>
+        <div class="actions">
+          <button class="primary" id="history-send">Tanya riwayat</button>
+          <button type="button" id="history-reset" hidden>Mulai percakapan baru</button>
+        </div>
+      </form>
+      <p id="history-chat-status" role="status"></p>
+      <p id="history-chat-error" role="alert"></p>
+    </div>
+  </dialog>
+  <dialog id="settings" class="settings" aria-labelledby="settings-title">
+    <div class="settings-header">
+      <h2 id="settings-title">Pengaturan</h2>
+      <form method="dialog"><button type="submit" class="icon-button" aria-label="Tutup pengaturan" title="Tutup pengaturan"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+    </div>
+    <div class="settings-layout">
+      <nav aria-label="Bagian pengaturan">
+        <button type="button" data-settings="llm" aria-current="true" autofocus>Model</button>
+        <button type="button" data-settings="speech">Audio</button>
+        <button type="button" data-settings="modes">Mode</button>
+        <button type="button" data-settings="recaps">Catatan rapat</button>
+        <button type="button" data-settings="appearance">Tampilan</button>
+        <button type="button" data-settings="shortcuts">Pintasan</button>
+        <button type="button" data-settings="calendar">Kalender</button>
+        <button type="button" data-settings="phone">Companion</button>
+        <button type="button" data-settings="connectors">Konektor</button>
+      </nav>
+      <div class="settings-content">
+        <section id="settings-llm" aria-labelledby="settings-llm-title">
+          <h3 id="settings-llm-title">Model jawaban</h3>
+          <p>Pilih layanan cloud atau jalankan model di komputer ini dengan Ollama.</p>
+          <form id="llm-settings">
+            <label for="llm-kind">Provider</label>
+            <select id="llm-kind">
+              <option value="env">Variabel lingkungan</option>
+              <option value="cloud">API kompatibel OpenAI</option>
+              <option value="local">Ollama lokal</option>
+            </select>
+            <div id="llm-fields" hidden>
+              <label for="llm-url">URL dasar</label>
+              <input id="llm-url" type="url" maxlength="500" placeholder="https://api.openai.com/v1" spellcheck="false">
+              <label for="llm-model">ID model</label>
+              <input id="llm-model" maxlength="200" spellcheck="false">
+              <div id="llm-key-field">
+                <label for="llm-key">API key</label>
+                <input id="llm-key" type="password" maxlength="2000" autocomplete="off" aria-describedby="llm-key-hint">
+                <p class="field-hint" id="llm-key-hint"></p>
+              </div>
+            </div>
+            <button class="primary">Simpan model</button>
+          </form>
+          <h4>Pencarian web real-time</h4>
+          <label class="check"><input id="web-search" type="checkbox" aria-describedby="web-search-hint"> Cari web saat menjawab dan Jawab otomatis</label>
+          <p class="field-hint" id="web-search-hint">Saat aktif, pertanyaan yang diproses dicari ke mesin pencari web (Bing, dengan cadangan DuckDuckGo) dan cuplikan hasilnya dikirim ke model yang Anda pilih. Jika pencarian gagal, jawaban tetap dibuat dari konteks rapat dan dokumen.</p>
+          <p id="web-search-status" role="status"></p>
+          <p id="web-search-error" role="alert"></p>
+        </section>
+        <section id="settings-speech" aria-labelledby="settings-speech-title" hidden>
+          <h3 id="settings-speech-title">Transkripsi</h3>
+          <p>Audio diproses saat transkripsi aktif. Dengan Whisper lokal, audio tidak dikirim ke provider cloud. Teks transkrip disimpan di komputer ini.</p>
+          <form id="speech-settings">
+            <label for="speech-kind">Provider transkripsi</label>
+            <select id="speech-kind">
+              <option value="env">Variabel lingkungan</option>
+              <option value="groq">Groq</option>
+              <option value="deepgram">Deepgram</option>
+              <option value="whisper">Whisper lokal</option>
+            </select>
+            <div id="speech-endpoint-field" hidden>
+              <label for="speech-endpoint">Alamat server Whisper lokal</label>
+              <input id="speech-endpoint" type="url" maxlength="500" spellcheck="false" autocomplete="off" aria-describedby="speech-endpoint-hint">
+              <p class="field-hint" id="speech-endpoint-hint">Jalankan whisper-server dan muat model terlebih dahulu. Pemisahan pembicara tetap membutuhkan Deepgram.</p>
+            </div>
+            <div id="speech-key-field" hidden>
+              <label for="speech-key">API key</label>
+              <input id="speech-key" type="password" maxlength="2000" autocomplete="off" aria-describedby="speech-key-hint">
+              <p class="field-hint" id="speech-key-hint"></p>
+            </div>
+            <button class="primary">Simpan transkripsi</button>
+          </form>
+        </section>
+        <section id="settings-modes" aria-labelledby="settings-modes-title" hidden>
+          <h3 id="settings-modes-title">Mode asisten</h3>
+          <p>Atur gaya jawaban dan file yang bisa dipakai lintas rapat. Cuplikan file dikirim ke model hanya saat mode itu dipakai.</p>
+          <label for="mode-manage">Pilih mode</label>
+          <select id="mode-manage"></select>
+          <form id="custom-mode" hidden>
+            <label for="custom-mode-name">Nama mode</label>
+            <input id="custom-mode-name" maxlength="60" required>
+            <label for="custom-mode-prompt">Instruksi jawaban</label>
+            <textarea id="custom-mode-prompt" rows="4" maxlength="4000" required></textarea>
+            <div class="actions">
+              <button class="primary">Simpan mode</button>
+              <button id="custom-mode-remove" type="button" hidden>Hapus mode</button>
+            </div>
+          </form>
+          <form id="mode-references" hidden>
+            <label for="mode-reference">File mode · TXT, Markdown, PDF, atau DOCX</label>
+            <div class="row"><input id="mode-reference" type="file" accept=".txt,.md,.pdf,.docx" required><button>Tambahkan file</button></div>
+          </form>
+          <ul id="mode-file-list" aria-label="File untuk mode ini"></ul>
+          <p id="mode-status" role="status"></p>
+          <p id="mode-error" role="alert"></p>
+        </section>
+        <section id="settings-recaps" aria-labelledby="settings-recaps-title" hidden>
+          <h3 id="settings-recaps-title">Catatan rapat</h3>
+          <label class="check"><input id="auto-recap" type="checkbox" aria-describedby="auto-recap-hint"> Buat rangkuman otomatis setelah rapat</label>
+          <p class="field-hint" id="auto-recap-hint">Sela mengirim catatan dan transkrip ke model yang Anda pilih. Gunakan model lokal agar data tidak dikirim ke provider cloud. Rapat lama tidak diproses otomatis.</p>
+          <p id="auto-recap-status" role="status"></p>
+          <p id="auto-recap-error" role="alert"></p>
+          <label class="check"><input id="auto-live-recap" type="checkbox" aria-describedby="auto-live-recap-hint"> Perbarui ringkasan langsung selama rapat</label>
+          <p class="field-hint" id="auto-live-recap-hint">Saat transkripsi atau catatan bertambah, Sela mengirim catatan dan cuplikan transkrip terbaru ke model sekitar setiap 45 detik. Ringkasan sementara disimpan di rapat aktif.</p>
+          <p id="auto-live-recap-status" role="status"></p>
+          <p id="auto-live-recap-error" role="alert"></p>
+          <h4>Templat kustom</h4>
+          <p class="field-hint" id="custom-template-hint">Buat templat bagian catatan untuk rangkuman pascarapat dan ringkasan langsung.</p>
+          <form id="custom-template-form" aria-describedby="custom-template-hint">
+            <label for="custom-template-title">Nama templat</label>
+            <input id="custom-template-title" maxlength="60" required>
+            <label for="custom-template-context">Deskripsi rapat</label>
+            <input id="custom-template-context" maxlength="300" required>
+            <label for="custom-template-sections">Bagian (pisahkan dengan titik koma)</label>
+            <input id="custom-template-sections" maxlength="500" required placeholder="Ringkasan; Keputusan; Tindak lanjut">
+            <div class="actions"><button class="primary" type="submit" id="custom-template-save">Simpan templat</button></div>
+          </form>
+          <ul id="custom-template-list" aria-label="Templat kustom"></ul>
+          <p id="custom-template-status" role="status"></p>
+          <p id="custom-template-error" role="alert"></p>
+          <h4>Pencarian berdasarkan makna</h4>
+          <p class="field-hint" id="history-index-hint">Tanya riwayat bisa menemukan istilah berbeda yang maknanya serupa. Ollama menerima cuplikan dari hingga 100 rapat selesai terbaru. Untuk menjaga pengindeksan tetap lokal, gunakan model embedding lokal dan matikan fitur cloud di Ollama.</p>
+          <form id="history-index-form" aria-describedby="history-index-hint">
+            <label for="history-index-endpoint">Alamat Ollama</label>
+            <input id="history-index-endpoint" type="url" maxlength="500" value="http://127.0.0.1:11434" required>
+            <label for="history-index-model">Model embedding lokal</label>
+            <input id="history-index-model" maxlength="150" placeholder="embeddinggemma" required spellcheck="false">
+            <div class="actions">
+              <button type="submit" class="primary" id="history-index-build">Aktifkan indeks lokal</button>
+              <button id="history-index-disable" type="button" hidden>Matikan indeks lokal</button>
+            </div>
+          </form>
+          <p id="history-index-state" role="status"></p>
+          <p id="history-index-error" role="alert"></p>
+        </section>
+        <section id="settings-appearance" aria-labelledby="settings-appearance-title" hidden>
+          <h3 id="settings-appearance-title">Tampilan</h3>
+          <p>Pilih tema untuk ruang kerja dan panel rapat.</p>
+          <label for="theme">Tema</label>
+          <select id="theme">
+            <option value="system">Ikuti perangkat</option>
+            <option value="light">Terang</option>
+            <option value="dark">Gelap</option>
+          </select>
+          <label class="check"><input id="overlay-protection" type="checkbox" aria-describedby="overlay-protection-hint"> Sembunyikan panel mengambang dari tangkapan layar dan berbagi layar</label>
+          <p class="field-hint" id="overlay-protection-hint">Panel tetap terlihat di layar Anda, tetapi tidak ikut terekam saat Anda membagikan layar di Windows 10 versi 2004 ke atas. Aplikasi atau driver lama mungkin mengabaikannya.</p>
+          <p id="overlay-protection-status" role="status"></p>
+          <p id="overlay-protection-error" role="alert"></p>
+        </section>
+        <section id="settings-shortcuts" aria-labelledby="settings-shortcuts-title" hidden>
+          <h3 id="settings-shortcuts-title">Pintasan panel</h3>
+          <p id="shortcut-hint">Pintasan global hanya aktif selama rapat. Pilih kombinasi yang tidak dipakai aplikasi lain.</p>
+          <form id="shortcut-form" aria-describedby="shortcut-hint">
+            <fieldset>
+              <legend>Buka atau ciutkan panel</legend>
+              <div class="shortcut-choice">
+                <label for="shortcut-overlay-modifiers">Pengubah</label><select id="shortcut-overlay-modifiers"></select>
+                <label for="shortcut-overlay-key">Tombol</label><select id="shortcut-overlay-key"></select>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Tangkap konteks</legend>
+              <label class="check"><input type="checkbox" id="shortcut-capture-enabled"> Aktifkan pintasan tangkap global</label>
+              <div class="shortcut-choice" id="shortcut-capture-choice" hidden>
+                <label for="shortcut-capture-modifiers">Pengubah</label><select id="shortcut-capture-modifiers"></select>
+                <label for="shortcut-capture-key">Tombol</label><select id="shortcut-capture-key"></select>
+              </div>
+              <p class="field-hint">Jika tab latihan tidak tersedia, Sela membuka pemilih layar. Tidak ada gambar yang langsung dikirim.</p>
+            </fieldset>
+            <div class="actions">
+              <button class="primary" type="submit" id="shortcut-save">Simpan pintasan</button>
+              <button type="button" id="shortcut-defaults">Pulihkan bawaan</button>
+            </div>
+          </form>
+          <dl class="shortcuts">
+            <div><dt>Sembunyikan panel saat panel aktif</dt><dd><kbd>Esc</kbd></dd></div>
+            <div><dt>Ambil konteks saat Sela aktif</dt><dd><kbd id="coding-key">Ctrl + Y</kbd></dd></div>
+          </dl>
+          <p id="shortcut-status" role="status"></p>
+          <p id="shortcut-error" role="alert"></p>
+        </section>
+        <section id="settings-calendar" aria-labelledby="settings-calendar-title" hidden>
+          <h3 id="settings-calendar-title">Kalender</h3>
+          <p>Baca jadwal 14 hari ke depan. Sela tidak mengubah acara atau mengundang orang.</p>
+          <div class="integration-row">
+            <div><h4>Google Calendar</h4><p id="google-calendar-state" class="field-hint"></p></div>
+            <div class="actions">
+              <button id="google-calendar-connect" type="button">Hubungkan</button>
+              <button id="google-calendar-cancel" type="button" hidden>Batalkan</button>
+              <button id="google-calendar-disconnect" type="button" hidden>Putuskan</button>
+            </div>
+          </div>
+          <p class="field-hint">Untuk menghubungkan akun, pilih JSON klien OAuth <strong>Desktop app</strong> milik Anda dengan Google Calendar API aktif. Sela hanya membaca kalender utama.</p>
+          <div class="integration-row">
+            <div><h4>Outlook Calendar</h4><p id="outlook-calendar-state" class="field-hint"></p></div>
+          </div>
+          <form id="outlook-calendar-form" aria-describedby="outlook-calendar-hint">
+            <label for="outlook-client">Application (client) ID</label>
+            <input id="outlook-client" maxlength="36" spellcheck="false" required
+              pattern="[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}">
+            <details>
+              <summary>Opsi akun organisasi</summary>
+              <label for="outlook-tenant">Directory (tenant) ID (opsional)</label>
+              <input id="outlook-tenant" maxlength="36" spellcheck="false"
+                pattern="[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}">
+            </details>
+            <div class="actions">
+              <button id="outlook-calendar-connect">Hubungkan Outlook</button>
+              <button id="outlook-calendar-cancel" type="button" hidden>Batalkan</button>
+              <button id="outlook-calendar-disconnect" type="button" hidden>Putuskan Outlook</button>
+            </div>
+          </form>
+          <p class="field-hint" id="outlook-calendar-hint">Di Microsoft Entra, daftarkan aplikasi Mobile and desktop dengan redirect <code>http://localhost/oauth/outlook</code> dan izin terdelegasi <code>Calendars.ReadBasic</code>. Sela hanya membaca kalender utama dan tidak membutuhkan client secret.</p>
+          <div class="integration-row">
+            <div><h4>File iCalendar</h4><p id="ics-calendar-state" class="field-hint"></p></div>
+            <div class="actions">
+              <button id="ics-calendar-import" type="button">Impor .ics</button>
+              <button id="ics-calendar-remove" type="button" hidden>Lepas</button>
+            </div>
+          </div>
+          <p class="field-hint">File tersimpan di perangkat ini. Impor ulang untuk mengambil perubahan dari kalender asal.</p>
+          <div class="integration-row">
+            <div><h4>Tautan kalender</h4><p id="feed-calendar-state" class="field-hint"></p></div>
+          </div>
+          <form id="calendar-feed-form">
+            <label for="calendar-feed">URL langganan iCalendar</label>
+            <input id="calendar-feed" type="password" inputmode="url" maxlength="2000" autocomplete="off" spellcheck="false" required>
+            <div class="actions">
+              <button id="calendar-feed-save">Simpan tautan</button>
+              <button id="calendar-feed-remove" type="button" hidden>Lepas tautan</button>
+            </div>
+          </form>
+          <p class="field-hint">Gunakan tautan berakhiran .ics atau tautan webcal dari layanan kalender. Sela menyimpan alamat ini secara terenkripsi.</p>
+          <p id="calendar-settings-status" role="status"></p>
+          <p id="calendar-error" role="alert"></p>
+        </section>
+        <section id="settings-phone" class="phone-settings" aria-labelledby="settings-phone-title" hidden>
+          <h3 id="settings-phone-title">Phone Mirror</h3>
+          <p>Ikuti transkrip, baca jawaban, dan jalankan aksi panel dari ponsel.</p>
+          <label class="check phone-toggle">Aktifkan Phone Mirror <input id="phone-enabled" type="checkbox" role="switch"></label>
+          <p id="phone-server" class="field-hint">Tidak aktif</p>
+          <label class="check phone-toggle">Izinkan akses LAN <input id="phone-lan" type="checkbox" role="switch" disabled aria-describedby="phone-warning"></label>
+          <p id="phone-warning" class="field-hint">Akses LAN memakai HTTP tanpa enkripsi. Gunakan hanya di jaringan privat yang Anda percaya.</p>
+          <div id="phone-pairing" hidden>
+            <label for="phone-address">Alamat untuk pairing</label>
+            <select id="phone-address"></select>
+            <div class="actions">
+              <button id="phone-show" type="button" aria-expanded="false" aria-controls="phone-details">Tampilkan kode</button>
+              <button id="phone-reset" type="button">Reset pairing</button>
+            </div>
+            <div id="phone-details" class="phone-pairing-card" hidden>
+              <img id="phone-qr" width="192" height="192" alt="Kode QR pairing Phone Mirror">
+              <div>
+                <label for="phone-link">Tautan pairing privat</label>
+                <input id="phone-link" readonly>
+                <button id="phone-copy" type="button">Salin tautan</button>
+                <p class="field-hint">Siapa pun yang memiliki tautan ini dapat melihat rapat aktif dan menjalankan aksi panel.</p>
+              </div>
+            </div>
+          </div>
+          <p id="phone-status" role="status"></p>
+          <p id="phone-error" role="alert"></p>
+          <div class="integration-row browser-integration">
+            <div><h4>Browser Companion</h4><p id="browser-state" class="field-hint">Tidak aktif</p></div>
+            <label class="check phone-toggle"><span class="sr-only">Aktifkan Browser Companion</span><input id="browser-enable" type="checkbox" role="switch"></label>
+          </div>
+          <p class="field-hint">Kirim cuplikan tab yang Anda tinjau dari Chrome atau Edge. Akses ekstensi dibatasi ke komputer ini dan tidak dapat membaca transkrip.</p>
+          <p class="field-hint">Aktifkan konteks latihan coding dari popup ekstensi. Soal dan hasil run yang terlihat dapat dikirim ke model pilihan Anda saat Anda bertanya. Halaman biasa tidak dibaca otomatis.</p>
+          <div id="browser-controls" hidden>
+            <div class="actions">
+              <button id="browser-pair" type="button">Buat kode pairing</button>
+              <button id="browser-reset" type="button">Reset pairing browser</button>
+            </div>
+            <div id="browser-code-area" hidden>
+              <label for="browser-code">Kode sekali pakai · berlaku 2 menit</label>
+              <div class="row"><input id="browser-code" readonly><button id="browser-copy" type="button">Salin kode</button></div>
+            </div>
+          </div>
+          <p id="browser-status" role="status"></p>
+          <p id="browser-error" role="alert"></p>
+        </section>
+        <section id="settings-connectors" aria-labelledby="settings-connectors-title" hidden>
+          <h3 id="settings-connectors-title">Konektor</h3>
+          <p>Simpan tujuan untuk membagikan catatan ke Slack, Notion, Zapier, atau layanan yang menerima JSON. Tidak ada pengiriman otomatis.</p>
+          <p id="connector-state" class="field-hint"></p>
+          <form id="connector-form">
+            <label for="connector-kind">Format tujuan</label>
+            <select id="connector-kind"><option value="slack">Slack Incoming Webhook</option><option value="notion">Halaman Notion</option><option value="webhook">Webhook JSON</option></select>
+            <div id="notion-fields" hidden>
+              <label for="notion-page">ID halaman induk Notion</label>
+              <input id="notion-page" maxlength="36" spellcheck="false" autocomplete="off" aria-describedby="notion-hint">
+              <p class="field-hint" id="notion-hint">Tambahkan integrasi internal dengan izin menulis ke halaman induk. Setiap pengiriman membuat satu subhalaman baru.</p>
+            </div>
+            <label for="connector-url" id="connector-secret-label">URL webhook HTTPS</label>
+            <input id="connector-url" type="password" inputmode="url" autocomplete="off" spellcheck="false" maxlength="2000" required>
+            <div class="actions"><button class="primary">Simpan tujuan</button><button id="connector-clear" type="button" hidden>Lepas tujuan</button></div>
+          </form>
+          <p id="connector-status" role="status"></p>
+          <p id="connector-error" role="alert"></p>
+        </section>
+        <p id="settings-status" role="status"></p>
+        <p id="settings-error" role="alert"></p>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="share-dialog" class="settings" aria-labelledby="share-title">
+    <div class="settings-header">
+      <h2 id="share-title">Bagikan catatan</h2>
+      <form method="dialog"><button class="icon-button" aria-label="Tutup bagikan catatan">×</button></form>
+    </div>
+    <div class="settings-content">
+      <p id="share-destination"></p>
+      <p id="share-preview"></p>
+      <form id="share-form" hidden>
+        <label class="check" id="share-recap-field" hidden><input type="checkbox" id="share-recap"> Sertakan rangkuman AI</label>
+        <details id="share-recap-preview" hidden><summary>Tinjau rangkuman AI</summary><p id="share-recap-text"></p></details>
+        <label class="check" id="share-transcript-field"><input type="checkbox" id="share-transcript"> Sertakan transkrip lengkap</label>
+        <button class="primary">Kirim catatan</button>
+      </form>
+      <button type="button" id="setup-connector" hidden>Atur konektor</button>
+      <p id="share-status" role="status"></p>
+      <p id="share-error" role="alert"></p>
+    </div>
+  </dialog>
+  <dialog id="screen-dialog" class="settings" aria-labelledby="screen-title">
+    <div class="settings-header">
+      <h2 id="screen-title">Tangkapan layar</h2>
+      <form method="dialog"><button class="icon-button" aria-label="Tutup tangkapan layar">×</button></form>
+    </div>
+    <div class="settings-content">
+      <p>Tinjau gambar sebelum melampirkannya. Hanya potongan yang Anda pilih yang dikirim ketika Anda meminta jawaban. Model harus mendukung gambar.</p>
+      <form id="screen-source-form">
+        <label for="screen-source">Layar atau jendela</label>
+        <div class="row"><select id="screen-source" required></select><button>Ambil pratinjau</button></div>
+      </form>
+      <form id="screen-crop-form" hidden>
+        <canvas id="screen-preview" role="img" aria-label="Pratinjau tangkapan layar dan area potongan"></canvas>
+        <fieldset>
+          <legend>Area gambar dalam piksel</legend>
+          <p class="field-hint">Seret pada gambar atau isi koordinat. Nilai awal menggunakan seluruh gambar.</p>
+          <div class="crop-fields">
+            <label>Kiri <input id="crop-x" type="number" min="0" step="1" required></label>
+            <label>Atas <input id="crop-y" type="number" min="0" step="1" required></label>
+            <label>Lebar <input id="crop-width" type="number" min="1" step="1" required></label>
+            <label>Tinggi <input id="crop-height" type="number" min="1" step="1" required></label>
+          </div>
+        </fieldset>
+        <div class="actions">
+          <button class="primary">Lampirkan potongan</button>
+          <button value="vision">Lampirkan untuk model vision</button>
+        </div>
+        <fieldset>
+          <legend>Baca teks secara lokal</legend>
+          <p class="field-hint">Gambar tidak dikirim ke model, dan hasil teks tidak otomatis disimpan.</p>
+          <label for="screen-ocr-language">Bahasa teks</label>
+          <select id="screen-ocr-language"><option value="ind">Indonesia</option><option value="eng">Inggris</option></select>
+          <button value="local-ocr">Baca teks potongan</button>
+          <div id="screen-ocr-result" hidden>
+            <label for="screen-ocr-text">Teks yang terbaca</label>
+            <textarea id="screen-ocr-text" rows="4" readonly></textarea>
+            <button id="screen-ocr-copy" type="button">Salin teks</button>
+          </div>
+          <p id="screen-ocr-status" role="status"></p>
+        </fieldset>
+      </form>
+      <p id="screen-status" role="status"></p>
+      <p id="screen-error" role="alert"></p>
+    </div>
+  </dialog>
+  <dialog id="profile" class="settings profile" aria-labelledby="profile-title">
+    <div class="settings-header">
+      <h2 id="profile-title">Profile Intelligence</h2>
+      <form method="dialog"><button type="submit" class="icon-button" aria-label="Tutup profil" title="Tutup profil"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+    </div>
+    <div class="settings-content profile-content">
+      <p>Tambahkan CV, deskripsi pekerjaan, dan proyek sekali untuk dipakai kembali.</p>
+      <label class="check"><input id="profile-enabled" type="checkbox" aria-describedby="profile-privacy"> Sertakan profil saat asisten menjawab rapat</label>
+      <p class="field-hint" id="profile-privacy">Sumber tersimpan di perangkat ini. Jika diaktifkan, cuplikan profil dikirim ke model yang Anda pilih, termasuk saat Jawab otomatis aktif.</p>
+      <div class="profile-sources">
+        <form id="profile-resume">
+          <label for="resume-file">CV</label>
+          <div class="row"><input id="resume-file" type="file" accept=".txt,.md,.pdf,.docx" required><button>Impor CV</button></div>
+        </form>
+        <form id="profile-project">
+          <label for="profile-url">Project Intel · Repositori GitHub publik</label>
+          <div class="row"><input id="profile-url" type="url" placeholder="https://github.com/owner/repo" maxlength="300" required><button>Tambahkan proyek</button></div>
+        </form>
+        <form id="profile-role">
+          <label for="role-text">Deskripsi pekerjaan</label>
+          <textarea id="role-text" rows="3" maxlength="6000" required></textarea>
+          <button>Simpan deskripsi</button>
+        </form>
+        <form id="profile-company">
+          <label for="company-query">Company Intel · Nama perusahaan</label>
+          <p class="field-hint">Cari nama perusahaan di Wikipedia berbahasa Inggris, lalu pilih artikel yang cocok. Sela menambahkan fakta publik dari Wikidata bila tersedia.</p>
+          <div class="row"><input id="company-query" maxlength="120" required><button>Cari perusahaan</button></div>
+        </form>
+        <ul id="company-results" aria-label="Hasil pencarian perusahaan"></ul>
+      </div>
+      <section id="profile-suggestions" aria-labelledby="profile-suggestions-title" hidden>
+        <h4 id="profile-suggestions-title">Proyek terdeteksi dari CV</h4>
+        <p class="field-hint">Sela menemukan tautan repositori GitHub publik di CV. Tinjau lalu tambahkan proyek yang ingin dipakai.</p>
+        <ul id="profile-suggestion-list" aria-label="Saran proyek dari CV"></ul>
+      </section>
+      <ul id="profile-list" aria-label="Sumber profil tersimpan"></ul>
+      <section class="profile-preparation" aria-labelledby="profile-prep-title">
+        <h3 id="profile-prep-title">Persiapan wawancara</h3>
+        <p>Aksi ini mengirim materi yang relevan ke model pilihan, meskipun pengaturan untuk rapat dimatikan.</p>
+        <label for="prep-context">Konteks tambahan (opsional, wajib untuk negosiasi)</label>
+        <textarea id="prep-context" rows="2" maxlength="2000"></textarea>
+        <div class="actions">
+          <button class="primary" type="button" data-prep="match">Hitung skor kecocokan</button>
+          <button type="button" data-prep="role">Analisis kecocokan peran</button>
+          <button type="button" data-prep="letter">Buat draf surat lamaran</button>
+          <button type="button" data-prep="negotiation">Siapkan negosiasi</button>
+          <button type="button" data-prep="company">Buat ringkasan perusahaan</button>
+        </div>
+        <p id="prep-answer" tabindex="0" hidden></p>
+      </section>
+      <section class="profile-history" aria-labelledby="profile-history-title">
+        <h3 id="profile-history-title">Riwayat persiapan</h3>
+        <p class="field-hint">Hasil terbaru disimpan di perangkat ini, maksimal 20 entri.</p>
+        <ul id="prep-history" aria-label="Riwayat persiapan"></ul>
+      </section>
+      <p id="profile-status" role="status"></p>
+      <p id="profile-error" role="alert"></p>
+    </div>
+  </dialog>
+</body>
+</html>
