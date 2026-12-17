@@ -11,6 +11,72 @@ const searchStopWords = new Set(('apa apakah ada dari dan dengan di itu ini kapa
   'yang untuk atau bagaimana berapa mana sudah belum tadi tersebut tentang the a an did do what which who when ' +
   'where how was were is are with from about in of to our we i it and or').split(' '));
 
+function blockedHostname(hostname) {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host === '::1') return true;
+  if (host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) return true;
+  const octets = host.split('.').map(Number);
+  if (octets.length === 4 && octets.every(value => Number.isInteger(value) && value >= 0 && value <= 255)) {
+    const [a, b] = octets;
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  return false;
+}
+
+async function readLimitedText(response, limit) {
+  if (!response.body) return (await response.text()).slice(0, limit);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+      if (text.length >= limit) {
+        await reader.cancel().catch(() => {});
+        break;
+      }
+    }
+    text += decoder.decode();
+  } catch { return ''; }
+  return text.slice(0, limit);
+}
+
+export async function readablePage(url, { request = fetch, signal, limit = 1_200 } = {}) {
+  const target = publicHttpUrl(url);
+  if (!target || blockedHostname(target.hostname)) throw new Error('Alamat halaman tidak dapat dibaca.');
+  const timeout = AbortSignal.timeout(4_000);
+  const response = await request(target.href, {
+    method: 'GET',
+    redirect: 'error',
+    headers: {
+      Accept: 'text/html,text/plain;q=0.9',
+      'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Sela/0.1',
+    },
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+  if (!response.ok) throw new Error('Halaman tidak dapat dibaca.');
+  const type = response.headers.get('content-type') ?? '';
+  if (type && !/text\/html|text\/plain/i.test(type)) throw new Error('Format halaman tidak didukung.');
+  const html = await readLimitedText(response, 160_000);
+  return pageTextContent(html).slice(0, Math.max(100, Math.min(4_000, limit)));
+}
+
+export async function enrichResults(results, { request = fetch, signal, maxPages = 2, maxChars = 1_200 } = {}) {
+  if (!Array.isArray(results) || !results.length) return results;
+  const enriched = await Promise.all(results.map(async (result, index) => {
+    if (index >= maxPages || !result?.url) return result;
+    try {
+      const pageText = await readablePage(result.url, { request, signal, limit: maxChars });
+      return pageText ? { ...result, pageText } : result;
+    } catch { return result; }
+  }));
+  return enriched;
+}
+
 function relevantResults(results, query) {
   const terms = new Set((query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter(term => !searchStopWords.has(term)));
   if (!terms.size) return results;
@@ -40,6 +106,16 @@ function decodeHtml(text) {
     .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&');
+}
+
+function pageTextContent(html) {
+  const main = /<article\b[^>]*>([\s\S]*?)<\/article>/i.exec(html)?.[1] ??
+    /<main\b[^>]*>([\s\S]*?)<\/main>/i.exec(html)?.[1] ?? html;
+  const cleaned = main.replace(/<(script|style|nav|header|footer|aside)\b[\s\S]*?<\/\1>/gi, ' ');
+  const paragraphs = [...cleaned.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
+    .map(match => plainText(match[1])).filter(text => text.length >= 25);
+  const joined = paragraphs.join(' ');
+  return joined.length >= 60 ? joined : plainText(cleaned);
 }
 
 function plainText(html) {
@@ -239,7 +315,7 @@ export async function webSearch(query, { endpoint, limit = 5, signal, request = 
   for (const attempt of attempts) {
     try {
       const results = await attempt();
-      if (results.length) return results;
+      if (results.length) return enrichResults(results, { request, signal });
     } catch (error) {
       lastError = error;
       if (signal?.aborted) throw error;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultSearchEndpoint, parseSearchResults, safeSearchEndpoint, webSearch } from '../src/web-search.mjs';
+import { defaultSearchEndpoint, enrichResults, parseSearchResults, readablePage, safeSearchEndpoint, webSearch } from '../src/web-search.mjs';
 
 const fixture = `
 <html><body>
@@ -46,13 +46,16 @@ test('Bing HTML results decode redirect links and snippets, with DuckDuckGo fall
     request: async url => {
       calls.push(url);
       if (calls.length === 1) return new Response('down', { status: 500 });
-      return new Response(bingHtml, { headers: { 'content-type': 'text/html' } });
+      if (calls.length === 2) return new Response(bingHtml, { headers: { 'content-type': 'text/html' } });
+      return new Response('<html><body><p>Isi halaman berita utama.</p></body></html>', { headers: { 'content-type': 'text/html' } });
     },
   });
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.match(calls[0], /^https:\/\/www\.bing\.com\/search\?q=berita\+terbaru$/);
   assert.match(calls[1], /^https:\/\/html\.duckduckgo\.com\/html\/\?q=berita\+terbaru$/);
+  assert.equal(calls[2], target);
   assert.equal(fallback[0].url, target);
+  assert.equal(fallback[0].pageText, 'Isi halaman berita utama.');
 });
 
 test('irrelevant search engine results fall back to news and wiki sources', async () => {
@@ -73,14 +76,20 @@ test('irrelevant search engine results fall back to news and wiki sources', asyn
       if (calls.length === 1) return new Response(bingHtml, { headers: { 'content-type': 'text/html' } });
       if (calls.length === 2) return new Response('', { headers: { 'content-type': 'text/html' } });
       if (calls.length === 3) return new Response(newsXml, { headers: { 'content-type': 'application/rss+xml' } });
+      if (calls.length === 4) {
+        assert.equal(url, 'https://news.example.test/libur-2026');
+        return new Response('<html><body><script>rahasia()</script><p>Tanggal merah dan cuti bersama 2026.</p></body></html>',
+          { headers: { 'content-type': 'text/html' } });
+      }
       throw new Error(`unexpected fallback ${url}`);
     },
   });
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   assert.deepEqual(results, [{
     title: 'Libur nasional & cuti bersama 2026',
     url: 'https://news.example.test/libur-2026',
     snippet: 'Jadwal libur nasional.',
+    pageText: 'Tanggal merah dan cuti bersama 2026.',
   }]);
 });
 
@@ -97,11 +106,18 @@ test('wiki fallback parses excerpts, descriptions, and tries English after Indon
       if (calls.length === 2) return new Response('<html>no results</html>', { headers: { 'content-type': 'text/html' } });
       if (calls.length === 3) return new Response('<rss></rss>', { headers: { 'content-type': 'application/rss+xml' } });
       if (calls.length === 4) return new Response('{"pages":[]}', { headers: { 'content-type': 'application/json' } });
-      assert.match(url, /^https:\/\/en\.wikipedia\.org\//);
-      return new Response(payload, { headers: { 'content-type': 'application/json' } });
+      if (calls.length === 5) {
+        assert.match(url, /^https:\/\/en\.wikipedia\.org\//);
+        return new Response(payload, { headers: { 'content-type': 'application/json' } });
+      }
+      if (calls.length === 6) {
+        assert.equal(url, 'https://en.wikipedia.org/wiki/Public_holiday');
+        return new Response('blocked', { status: 403 });
+      }
+      throw new Error(`unexpected ${url}`);
     },
   });
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 6);
   assert.deepEqual(results, [{ title: 'Public holiday', url: 'https://en.wikipedia.org/wiki/Public_holiday', snippet: 'Holiday list.' }]);
 });
 
@@ -131,6 +147,30 @@ test('web search requests the configured endpoint with a bounded query and retur
   await assert.rejects(webSearch('tes', { endpoint: 'http://example.test/search' }), /HTTPS, atau HTTP loopback/);
   await assert.rejects(webSearch('tes', { endpoint: 'https://user:pass@example.test/search' }), /HTTPS, atau HTTP loopback/);
   await assert.rejects(webSearch('tes', { endpoint: defaultSearchEndpoint, request: async () => new Response('no', { status: 500 }) }), /Pencarian web gagal/);
+});
+
+test('page enrichment reads text from top results, strips scripts, and ignores failed pages', async () => {
+  const results = await enrichResults([
+    { title: 'A', url: 'https://example.test/a', snippet: 'a' },
+    { title: 'B', url: 'https://example.test/b', snippet: 'b' },
+    { title: 'C', url: 'https://example.test/c', snippet: 'c' },
+  ], {
+    maxPages: 2,
+    maxChars: 80,
+    request: async url => {
+      if (url.endsWith('/a')) return new Response('<html><head><style>x{}</style></head><body><script>bad()</script><p>Isi halaman A yang panjang sekali.</p></body></html>',
+        { headers: { 'content-type': 'text/html' } });
+      return new Response('denied', { status: 403 });
+    },
+  });
+  assert.equal(results[0].pageText, 'Isi halaman A yang panjang sekali.');
+  assert.equal(results[1].pageText, undefined);
+  assert.equal(results[2].pageText, undefined);
+  await assert.rejects(readablePage('http://127.0.0.1/lokal', { request: async () => new Response('') }), /tidak dapat dibaca/);
+  await assert.rejects(readablePage('http://192.168.1.5/lokal', { request: async () => new Response('') }), /tidak dapat dibaca/);
+  await assert.rejects(readablePage('https://example.test/file.pdf', {
+    request: async () => new Response('pdf', { headers: { 'content-type': 'application/pdf' } }),
+  }), /tidak didukung/);
 });
 
 test('search endpoint validation allows HTTPS and loopback HTTP only', () => {
