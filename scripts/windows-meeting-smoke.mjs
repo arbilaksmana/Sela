@@ -341,6 +341,9 @@ try {
   assert.ok(modelListRequests >= 1);
   assert.equal(await main.run("document.querySelector('#model').value"), 'fixture');
   await main.run("document.querySelector('#model').value = 'fixture-alt'");
+  await main.click('#model-refresh');
+  await wait(150);
+  assert.equal(await main.run("document.querySelector('#model').value"), 'fixture-alt', 'model refresh must keep the user-selected model');
   assert.deepEqual(await main.run('sela.shortcuts()'), {
     overlay: 'CommandOrControl+Shift+F9', capture: 'CommandOrControl+Shift+F10',
     active: true, registered: { overlay: true, capture: true },

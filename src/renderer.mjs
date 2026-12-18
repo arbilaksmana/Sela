@@ -641,8 +641,10 @@ async function refreshModels() {
     select.replaceChildren(new Option('Pilih model', ''));
     throw error;
   });
+  const previous = select.value;
   select.replaceChildren(new Option('Pilih model', ''), ...names.map(name => new Option(name, name)));
-  if (names.length) select.value = names[0];
+  if (names.includes(previous)) select.value = previous;
+  else if (names.length) select.value = names[0];
 }
 $('model-refresh').addEventListener('click', operation('Memuat model…', async () => {
   await refreshModels();
