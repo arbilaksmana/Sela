@@ -112,6 +112,7 @@ button:disabled { cursor: not-allowed; opacity: .65; }
 .primary:hover { filter: brightness(.88); background: var(--accent); }
 .primary:active { filter: brightness(.78); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+[tabindex='-1']:focus-visible { outline: none; }
 label { display: block; font-weight: 600; margin: 0 0 .35rem; font-size: .92rem; }
 .check { display: flex; align-items: center; gap: .55rem; min-height: 2.75rem; cursor: pointer; }
 input[type='checkbox'] { min-height: auto; accent-color: var(--accent); cursor: pointer; }

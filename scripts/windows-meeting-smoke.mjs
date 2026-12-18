@@ -339,6 +339,7 @@ try {
   await main.text('#status', 'Model siap dipilih');
   await until(() => main.run("[...document.querySelector('#model').options].some(option => option.value === 'fixture-alt')"), 'provider model list ready');
   assert.ok(modelListRequests >= 1);
+  assert.equal(await main.run("document.querySelector('#model').value"), 'fixture');
   await main.run("document.querySelector('#model').value = 'fixture-alt'");
   assert.deepEqual(await main.run('sela.shortcuts()'), {
     overlay: 'CommandOrControl+Shift+F9', capture: 'CommandOrControl+Shift+F10',
@@ -377,6 +378,8 @@ try {
   await until(() => main.run("document.querySelector('#answers .mermaid-diagram svg') !== null"), 'Mermaid answer rendered as inline SVG');
   assert.match(await main.run("document.querySelector('#answers .mermaid-diagram').textContent"), /Build.*Rilis/s);
   await until(() => overlay.run("[...document.querySelector('#model').options].some(option => option.value === 'fixture')"), 'overlay model ready');
+  assert.equal(await overlay.run("document.querySelector('#model').value"), 'fixture');
+  assert.equal(await overlay.run("document.querySelector('#workspace').textContent.trim()"), 'Catatan');
   await overlay.run("document.querySelector('#model').value = 'fixture'");
   assert.equal(await overlay.run("window.selaOverlay.dictate(new ArrayBuffer(0)).then(() => false, error => /Rekaman dikte tidak valid/.test(error.message))"), true);
   inferenceText = 'Tolong jelaskan langkah rilis.';

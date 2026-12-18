@@ -207,7 +207,7 @@ $('capture-coding').addEventListener('click', perform('Mencari tab latihan codin
 async function loadModels() {
   const models = await api.models().catch(() => []);
   $('model').replaceChildren(new Option(models.length ? 'Pilih model' : 'Atur model', ''), ...models.map(model => new Option(model, model)));
-  if (models.length === 1) $('model').value = models[0];
+  if (models.length) $('model').value = models[0];
 }
 void loadModels();
 api.onModels(() => { void loadModels(); });
