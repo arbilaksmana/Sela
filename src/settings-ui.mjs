@@ -22,7 +22,7 @@ function selectSection(name) {
 function updateInputs() {
   const modelKind = $('llm-kind').value;
   const speechKind = $('speech-kind').value;
-  const cloudSpeech = speechKind === 'groq' || speechKind === 'deepgram';
+  const cloudSpeech = speechKind === 'groq' || speechKind === 'deepgram' || speechKind === 'custom';
   $('llm-fields').hidden = modelKind === 'env';
   $('llm-key-field').hidden = modelKind !== 'cloud';
   $('llm-url').required = $('llm-model').required = modelKind !== 'env';
@@ -42,8 +42,12 @@ function updateInputs() {
   $('llm-fallback-key-hint').textContent = fallbackKey ? 'Kosongkan untuk memakai kunci cadangan yang tersimpan.' : 'Kunci dienkripsi di perangkat ini.';
   $('speech-endpoint-field').hidden = speechKind !== 'whisper';
   $('speech-endpoint').required = speechKind === 'whisper';
+  $('speech-custom-fields').hidden = speechKind !== 'custom';
+  $('speech-base-url').required = $('speech-model').required = speechKind === 'custom';
   $('speech-key-field').hidden = !cloudSpeech;
-  const speechKey = values?.speech.kind === speechKind && values.speech.hasKey;
+  const speechKey = values?.speech.kind === speechKind && values.speech.hasKey &&
+    (speechKind !== 'custom' || (values.speech.baseUrl === $('speech-base-url').value.trim() &&
+      values.speech.model === $('speech-model').value.trim()));
   $('speech-key').required = cloudSpeech && !speechKey;
   $('speech-key-hint').textContent = speechKey ? 'Kosongkan untuk memakai kunci yang tersimpan.' : 'Kunci dienkripsi di perangkat ini.';
 }
@@ -63,7 +67,9 @@ function showSettings(next) {
   $('llm-fallback-model').value = next.llm.fallback?.model ?? '';
   $('llm-fallback-key').value = '';
   $('speech-kind').value = next.speech.kind;
-  $('speech-endpoint').value = next.speech.endpoint;
+  $('speech-endpoint').value = next.speech.endpoint ?? '';
+  $('speech-base-url').value = next.speech.baseUrl ?? '';
+  $('speech-model').value = next.speech.model ?? '';
   $('llm-key').value = $('speech-key').value = '';
   updateInputs();
 }
@@ -514,6 +520,8 @@ export function initSettings(onModelSaved) {
     }
     updateInputs();
   });
+  $('speech-base-url').addEventListener('input', updateInputs);
+  $('speech-model').addEventListener('input', updateInputs);
 
   for (const section of ['llm', 'speech']) {
     $(`${section}-settings`).addEventListener('submit', async event => {
@@ -536,6 +544,8 @@ export function initSettings(onModelSaved) {
         });
         else {
           inputs.endpoint = $('speech-endpoint').value;
+          inputs.baseUrl = $('speech-base-url').value;
+          inputs.model = $('speech-model').value;
           inputs.dictionary = $('speech-dictionary').value;
         }
         showSettings(await api.saveProvider(section, inputs));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { encodeWave, transcribeChunk, whisperEndpoint } from '../src/speech.mjs';
+import { customSpeechConfig, encodeWave, testSpeech, transcribeChunk, whisperEndpoint } from '../src/speech.mjs';
 
 test('Groq accepts multipart WAV and permits empty speech', async () => {
   const pcm = new Int16Array([1000, -2000, 3000]).buffer;
@@ -60,4 +60,30 @@ test('Whisper multipart requests stay on numeric loopback and never carry cloud 
     return new Response(null, { status: 503 });
   }), /Whisper lokal/);
   assert.equal(calls, 1);
+});
+
+test('custom cloud speech posts multipart audio to {base}/audio/transcriptions with model and bearer key', async () => {
+  const pcm = new Int16Array([50, -50]).buffer;
+  const config = customSpeechConfig({ baseUrl: 'https://speech.example/v1/', model: 'whisper-1', key: 'speech-key' });
+  assert.equal(config.endpoint, 'https://speech.example/v1/audio/transcriptions');
+  const text = await transcribeChunk(pcm, config, async (url, options) => {
+    assert.equal(url, 'https://speech.example/v1/audio/transcriptions');
+    assert.equal(options.headers.Authorization, 'Bearer speech-key');
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.body.get('model'), 'whisper-1');
+    assert.equal(options.body.get('response_format'), 'json');
+    return Response.json({ text: ' Rapat dimulai. ' });
+  });
+  assert.equal(text, 'Rapat dimulai.');
+  const test = await testSpeech(config, async (url, options) => {
+    assert.equal(url, 'https://speech.example/v1/models');
+    assert.equal(options.headers.Authorization, 'Bearer speech-key');
+    return Response.json({ data: [] });
+  });
+  assert.equal(test.ok, true);
+  for (const baseUrl of ['http://speech.example/v1', 'https://user@speech.example/v1', 'https://speech.example/v1?x=1', 'not a url']) {
+    assert.throws(() => customSpeechConfig({ baseUrl, model: 'whisper-1', key: 'k' }), /URL HTTPS/);
+  }
+  assert.throws(() => customSpeechConfig({ baseUrl: 'https://speech.example/v1', model: 'bad model', key: 'k' }), /model transkripsi/);
+  assert.throws(() => customSpeechConfig({ baseUrl: 'https://speech.example/v1', model: 'whisper-1', key: '' }), /API key/);
 });

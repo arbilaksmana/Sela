@@ -163,3 +163,47 @@ test('background model, response language, and speech dictionary are stored and 
   }
   assert.equal(applyDictionary('kubernetis untuk nina', ['Nina', 'Kubernetes']), 'Kubernetes untuk Nina');
 });
+
+test('custom cloud speech stores its key safely, reuses it for the same endpoint and model, and resolves /audio/transcriptions', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sela-providers-speech-'));
+  const path = join(dir, 'providers.json');
+  const storage = {
+    isAsyncEncryptionAvailable: async () => true,
+    getSelectedStorageBackend: () => 'test',
+    encryptStringAsync: async value => Buffer.from(value).reverse(),
+    decryptStringAsync: async buffer => ({ result: Buffer.from(buffer).reverse().toString() }),
+  };
+  const saved = providerSettings(path, storage, {});
+  try {
+    const custom = {
+      kind: 'custom', baseUrl: 'https://speech.example/v1', model: 'whisper-1', key: 'custom-speech-key',
+      dictionary: 'Nina, Cedar',
+    };
+    const view = await saved.save('speech', custom);
+    assert.equal(view.speech.kind, 'custom');
+    assert.equal(view.speech.hasKey, true);
+    assert.equal(view.speech.baseUrl, 'https://speech.example/v1');
+    assert.equal(view.speech.model, 'whisper-1');
+    assert.equal(JSON.stringify(view).includes('custom-speech-key'), false);
+    assert.equal((await readFile(path, 'utf8')).includes('custom-speech-key'), false);
+    const resolved = await saved.speech();
+    assert.equal(resolved.provider, 'custom');
+    assert.equal(resolved.endpoint, 'https://speech.example/v1/audio/transcriptions');
+    assert.equal(resolved.model, 'whisper-1');
+    assert.equal(resolved.key, 'custom-speech-key');
+    assert.deepEqual(resolved.dictionary, ['Nina', 'Cedar']);
+    await saved.save('speech', { ...custom, key: '' });
+    assert.equal((await saved.speech()).key, 'custom-speech-key');
+    await assert.rejects(saved.save('speech', { ...custom, baseUrl: 'https://other.example/v1', key: '' }), /Isi API key/);
+    await assert.rejects(saved.save('speech', { ...custom, baseUrl: 'http://speech.example/v1' }), /URL HTTPS/);
+    const tested = await saved.test('speech', async (url, options) => {
+      assert.equal(url, 'https://speech.example/v1/models');
+      assert.equal(options.headers.Authorization, 'Bearer custom-speech-key');
+      return Response.json({ data: [{ id: 'whisper-1' }] });
+    });
+    assert.equal(tested.ok, true);
+    assert.match(tested.message, /endpoint transkripsi/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

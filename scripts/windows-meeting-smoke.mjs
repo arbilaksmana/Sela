@@ -287,6 +287,18 @@ try {
     document.querySelector('#history-index-form').requestSubmit()`);
   await main.text('#history-index-state', 'Indeks lokal: 0 dari 0');
   await main.click('[data-settings="speech"]');
+  await main.run(`document.querySelector('#speech-kind').value = 'custom';
+    document.querySelector('#speech-kind').dispatchEvent(new Event('change'));
+    document.querySelector('#speech-base-url').value = 'https://speech.example/v1';
+    document.querySelector('#speech-base-url').dispatchEvent(new Event('input'));
+    document.querySelector('#speech-model').value = 'whisper-1';
+    document.querySelector('#speech-model').dispatchEvent(new Event('input'));
+    document.querySelector('#speech-key').value = 'fixture-cloud-speech';
+    document.querySelector('#speech-settings').requestSubmit()`);
+  await main.text('#settings-status', 'tersimpan');
+  const customSpeech = await main.run("sela.providers().then(view => JSON.stringify({ kind: view.speech.kind, baseUrl: view.speech.baseUrl, model: view.speech.model, hasKey: view.speech.hasKey, leaked: JSON.stringify(view).includes('fixture-cloud-speech') }))");
+  assert.deepEqual(JSON.parse(customSpeech), { kind: 'custom', baseUrl: 'https://speech.example/v1', model: 'whisper-1', hasKey: true, leaked: false });
+  await main.text('#settings-status', '');
   await main.run(`document.querySelector('#speech-kind').value = 'whisper';
     document.querySelector('#speech-kind').dispatchEvent(new Event('change'));
     document.querySelector('#speech-endpoint').value = 'http://127.0.0.1:${server.address().port}/inference';

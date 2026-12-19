@@ -392,8 +392,16 @@
               <option value="env">Variabel lingkungan</option>
               <option value="groq">Groq</option>
               <option value="deepgram">Deepgram</option>
+              <option value="custom">Custom (OpenAI-compatible)</option>
               <option value="whisper">Whisper lokal</option>
             </select>
+            <div id="speech-custom-fields" hidden>
+              <label for="speech-base-url">URL dasar endpoint transkripsi</label>
+              <input id="speech-base-url" type="url" maxlength="500" spellcheck="false" autocomplete="off" placeholder="https://api.openai.com/v1" aria-describedby="speech-base-url-hint">
+              <p class="field-hint" id="speech-base-url-hint">Sela memanggil {URL dasar}/audio/transcriptions dengan API key Bearer dan model di bawah.</p>
+              <label for="speech-model">ID model transkripsi</label>
+              <input id="speech-model" maxlength="200" spellcheck="false" autocomplete="off" placeholder="whisper-1">
+            </div>
             <div id="speech-endpoint-field" hidden>
               <label for="speech-endpoint">Alamat server Whisper lokal</label>
               <input id="speech-endpoint" type="url" maxlength="500" spellcheck="false" autocomplete="off" aria-describedby="speech-endpoint-hint">

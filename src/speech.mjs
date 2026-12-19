@@ -12,6 +12,20 @@ export function whisperEndpoint(value) {
   return url.href;
 }
 
+export function customSpeechConfig({ baseUrl, model, key } = {}) {
+  const urlError = () => new Error('Gunakan URL HTTPS endpoint transkripsi, misalnya https://api.openai.com/v1, tanpa kredensial, query, atau fragmen.');
+  if (typeof baseUrl !== 'string' || baseUrl.length > 500) throw urlError();
+  let url;
+  try { url = new URL(baseUrl); } catch { throw urlError(); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw urlError();
+  if (typeof model !== 'string' || !/^[\w./:-]{1,200}$/.test(model.trim())) {
+    throw new Error('Masukkan ID model transkripsi, misalnya whisper-1.');
+  }
+  if (typeof key !== 'string' || !key || key.length > 2_000) throw new Error('Isi API key provider transkripsi.');
+  url.pathname = `${url.pathname.replace(/\/+$/, '').replace(/\/audio\/transcriptions$/, '')}/audio/transcriptions`;
+  return { provider: 'custom', endpoint: url.href, model: model.trim(), key };
+}
+
 function editDistance(a, b) {
   if (Math.abs(a.length - b.length) > 1) return 2;
   let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
@@ -77,6 +91,15 @@ export async function testSpeech(config, request = fetch) {
       throw new Error('Whisper lokal tidak dapat dihubungi. Pastikan whisper-server berjalan.');
     }
   }
+  if (config?.provider === 'custom') {
+    const models = new URL(customSpeechConfig({ baseUrl: config.endpoint, model: config.model, key: config.key }).endpoint);
+    models.pathname = models.pathname.replace(/\/audio\/transcriptions$/, '/models');
+    await cloudJson(models.href, {
+      method: 'GET', headers: { Accept: 'application/json', Authorization: `Bearer ${config.key}` },
+      signal: AbortSignal.timeout(8_000),
+    }, 'Transkripsi cloud', request);
+    return { ok: true, message: 'Terhubung ke endpoint transkripsi. Kredensial diterima.' };
+  }
   throw new Error('Provider transkripsi tidak dikenal.');
 }
 
@@ -101,7 +124,7 @@ export function encodeWave(pcm) {
   return output;
 }
 
-export async function transcribeChunk(pcm, { provider, key, endpoint, dictionary }, request = fetch) {
+export async function transcribeChunk(pcm, { provider, key, endpoint, model, dictionary }, request = fetch) {
   const wave = encodeWave(pcm);
   const signal = AbortSignal.timeout(30_000);
   let text;
@@ -110,15 +133,19 @@ export async function transcribeChunk(pcm, { provider, key, endpoint, dictionary
       method: 'POST', headers: { Authorization: `Token ${key}`, 'Content-Type': 'audio/wav' }, body: wave, signal,
     }, 'Deepgram', request);
     text = data?.results?.channels?.[0]?.alternatives?.[0]?.transcript;
-  } else if (provider === 'groq' || provider === 'whisper') {
+  } else if (provider === 'groq' || provider === 'whisper' || provider === 'custom') {
     const body = new FormData();
     body.set('file', new Blob([wave], { type: 'audio/wav' }), 'speech.wav');
     body.set('response_format', 'json');
     const local = provider === 'whisper';
-    if (!local) body.set('model', 'whisper-large-v3-turbo');
-    const data = await cloudJson(local ? whisperEndpoint(endpoint) : 'https://api.groq.com/openai/v1/audio/transcriptions', {
+    if (provider === 'groq') body.set('model', 'whisper-large-v3-turbo');
+    if (provider === 'custom') body.set('model', model);
+    const target = local ? whisperEndpoint(endpoint)
+      : provider === 'custom' ? customSpeechConfig({ baseUrl: endpoint, model, key }).endpoint
+        : 'https://api.groq.com/openai/v1/audio/transcriptions';
+    const data = await cloudJson(target, {
       method: 'POST', ...(local ? {} : { headers: { Authorization: `Bearer ${key}` } }), body, signal,
-    }, local ? 'Whisper lokal' : 'Groq', request);
+    }, local ? 'Whisper lokal' : provider === 'custom' ? 'Transkripsi cloud' : 'Groq', request);
     text = data?.text;
   } else {
     throw new Error('Pilih provider transkripsi yang tersedia.');

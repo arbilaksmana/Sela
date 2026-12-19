@@ -1,6 +1,6 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { cloudJson, llmConfig, modelConfig, speechConfig } from './cloud.mjs';
-import { testSpeech, whisperEndpoint } from './speech.mjs';
+import { customSpeechConfig, testSpeech, whisperEndpoint } from './speech.mjs';
 
 export async function providerModels(config, request = fetch) {
   let url;
@@ -23,7 +23,7 @@ export async function providerModels(config, request = fetch) {
 const defaults = {
   llm: { kind: 'env', baseUrl: '', model: '', backgroundModel: '', responseLanguage: 'auto' },
   llmFallback: { kind: 'none', baseUrl: '', model: '' },
-  speech: { kind: 'env', dictionary: [] },
+  speech: { kind: 'env', dictionary: [], baseUrl: '', model: '' },
 };
 
 function parseDictionary(value) {
@@ -109,6 +109,7 @@ export function providerSettings(path, storage, env = process.env) {
       },
       speech: {
         kind: speech.kind, hasKey: Boolean(speech.secret), endpoint: speech.endpoint ?? '',
+        baseUrl: speech.baseUrl ?? '', model: speech.model ?? '',
         dictionary: Array.isArray(speech.dictionary) ? speech.dictionary : [],
       },
     };
@@ -131,6 +132,10 @@ export function providerSettings(path, storage, env = process.env) {
     const dictionary = Array.isArray(speech.dictionary) ? speech.dictionary : [];
     if (speech.kind === 'env') return { ...speechConfig(env), dictionary };
     if (speech.kind === 'whisper') return { provider: 'whisper', endpoint: whisperEndpoint(speech.endpoint), dictionary };
+    if (speech.kind === 'custom') {
+      const config = customSpeechConfig({ baseUrl: speech.baseUrl, model: speech.model, key: await secret(speech) });
+      return { ...config, dictionary };
+    }
     return { provider: speech.kind, key: await secret(speech), dictionary };
   }
 
@@ -175,12 +180,21 @@ export function providerSettings(path, storage, env = process.env) {
               ...(kind === 'cloud' ? { secret: key ? await protect(key) : existing } : {}),
             };
           }
-        } else if (section === 'speech' && ['env', 'groq', 'deepgram', 'whisper'].includes(kind)) {
+        } else if (section === 'speech' && ['env', 'groq', 'deepgram', 'whisper', 'custom'].includes(kind)) {
           const dictionary = values?.dictionary !== undefined
             ? parseDictionary(values.dictionary) : (current.speech.dictionary ?? []);
           if (kind === 'env') next = { ...defaults.speech, dictionary };
           else if (kind === 'whisper') next = { kind, endpoint: whisperEndpoint(field(values.endpoint, 500)), dictionary };
-          else {
+          else if (kind === 'custom') {
+            const baseUrl = field(values.baseUrl, 500);
+            const model = field(values.model, 200);
+            const key = field(values.key, 2_000);
+            const existing = current.speech.kind === kind && current.speech.baseUrl === baseUrl &&
+              current.speech.model === model && current.speech.secret;
+            if (!key && !existing) throw new Error('Isi API key provider transkripsi.');
+            customSpeechConfig({ baseUrl, model, key: key || 'stored' });
+            next = { kind, baseUrl, model, secret: key ? await protect(key) : existing, dictionary };
+          } else {
             const key = field(values.key, 2_000);
             const existing = current.speech.kind === kind && current.speech.secret;
             if (!key && !existing) throw new Error('Isi API key provider transkripsi.');
