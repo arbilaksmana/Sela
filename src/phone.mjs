@@ -127,6 +127,9 @@ async function refreshState() {
     if (!connected) {
       $('state').textContent = 'Pairing tidak aktif. Pindai kode baru dari Sela.';
       $('meeting').hidden = true;
+      $('history').hidden = true;
+      $('history-nav').hidden = true;
+      view = 'live';
     }
   }
 }

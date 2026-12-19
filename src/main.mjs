@@ -61,6 +61,7 @@ async function openApp() {
   const profile = openProfile(join(directory, 'profile.sqlite'));
   const modes = openModes(join(directory, 'modes.sqlite'));
   const providers = providerSettings(join(directory, 'providers.json'), safeStorage);
+  if (meetings.embedConfig() && !(await providers.embedding())) meetings.configureEmbeddings(null);
   const recaps = recapQueue(meetings, providers.llm, publishRecap);
   const embeddings = historyEmbeddings(meetings, state => {
     if (!win.isDestroyed()) win.webContents.send('sela:history-index-update', state);
