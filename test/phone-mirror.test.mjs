@@ -46,6 +46,43 @@ test('Phone Mirror requires the current pairing token for both transcript and ac
   assert.equal(mirror.status().enabled, false);
 });
 
+test('Phone Mirror serves completed meetings read-only with the pairing token', async () => {
+  const mirror = createPhoneMirror({
+    port: 0,
+    state: () => null,
+    action: async () => {},
+    history: {
+      list: () => [{ id: 2, title: 'Rapat selesai', started_at: '2026-12-19T08:00:00.000Z', ended_at: '2026-12-19T09:00:00.000Z' }],
+      get: id => id === 2 ? {
+        id: 2, title: 'Rapat selesai', notes: 'Catatan akhir', transcript: 'Transkrip akhir',
+        recap: 'Rangkuman akhir', answers: [{ question: 'Apa?', answer: 'Itu.' }],
+      } : null,
+    },
+  });
+  try {
+    await mirror.configure(true, false);
+    const url = new URL((await mirror.pair('127.0.0.1')).link);
+    const authorization = `Bearer ${url.hash.slice(1)}`;
+    assert.equal((await fetch(`${url.origin}/history`)).status, 401);
+    assert.equal((await fetch(`${url.origin}/meeting?id=2`)).status, 401);
+    const list = await fetch(`${url.origin}/history`, { headers: { authorization } });
+    assert.equal(list.status, 200);
+    assert.deepEqual((await list.json()).meetings[0].title, 'Rapat selesai');
+    const detail = await fetch(`${url.origin}/meeting?id=2`, { headers: { authorization } });
+    assert.equal(detail.status, 200);
+    assert.deepEqual(await detail.json(), { meeting: {
+      id: 2, title: 'Rapat selesai', notes: 'Catatan akhir', transcript: 'Transkrip akhir',
+      recap: 'Rangkuman akhir', answers: [{ question: 'Apa?', answer: 'Itu.' }],
+    } });
+    assert.equal((await fetch(`${url.origin}/meeting?id=3`, { headers: { authorization } })).status, 404);
+    assert.equal((await fetch(`${url.origin}/meeting?id=nope`, { headers: { authorization } })).status, 400);
+    mirror.reset();
+    assert.equal((await fetch(`${url.origin}/history`, { headers: { authorization } })).status, 401);
+  } finally {
+    await mirror.stop();
+  }
+});
+
 test('Phone Mirror streams state changes and partial answer tokens over the paired event stream', async () => {
   let meeting = { id: 1, title: 'Rapat', transcript: 'Awal', lastAnswer: '' };
   const mirror = createPhoneMirror({

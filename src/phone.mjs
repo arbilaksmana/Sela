@@ -12,6 +12,8 @@ let connected = Boolean(token);
 let pending = false;
 let meeting;
 let progressText = null;
+let view = 'live';
+let history;
 
 async function request(path, action) {
   const headers = { Authorization: `Bearer ${token}` };
@@ -34,7 +36,11 @@ async function request(path, action) {
 }
 
 function renderMeeting() {
-  $('meeting').hidden = !meeting;
+  $('meeting').hidden = view !== 'live' || !meeting;
+  $('history').hidden = view !== 'history';
+  $('history-nav').hidden = !connected;
+  $('history-open').hidden = view !== 'live';
+  $('history-close').hidden = view !== 'history';
   $('title').textContent = meeting?.title || '';
   $('transcript').textContent = meeting?.transcript || 'Transkrip belum tersedia.';
   $('answer').textContent = progressText !== null ? (progressText || 'Menulis jawaban…')
@@ -42,6 +48,73 @@ function renderMeeting() {
   const sources = progressText !== null ? '' : formatSources(meeting?.lastSources);
   $('answer-sources').textContent = sources;
   $('answer-sources').hidden = !sources;
+}
+
+function formatTime(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? ''
+    : date.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function renderHistoryList(meetings) {
+  $('history-list').replaceChildren(...meetings.map(row => {
+    const li = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = `${row.title || 'Tanpa judul'} · ${formatTime(row.started_at)}`;
+    button.addEventListener('click', () => { void openHistoryMeeting(row.id); });
+    li.append(button);
+    return li;
+  }));
+  $('history-state').textContent = meetings.length ? '' : 'Belum ada rapat selesai.';
+}
+
+async function loadHistory() {
+  $('history-detail').hidden = true;
+  $('history-state').textContent = 'Memuat riwayat…';
+  $('error').textContent = '';
+  try {
+    const data = await request('/history');
+    renderHistoryList(Array.isArray(data.meetings) ? data.meetings : []);
+  } catch (error) {
+    $('history-state').textContent = '';
+    $('error').textContent = error.message;
+  }
+}
+
+async function openHistoryMeeting(id) {
+  $('history-detail').hidden = true;
+  $('history-state').textContent = 'Memuat rapat…';
+  $('error').textContent = '';
+  try {
+    const { meeting: item } = await request(`/meeting?id=${encodeURIComponent(id)}`);
+    $('history-title').textContent = item.title || 'Tanpa judul';
+    $('history-time').textContent = `${formatTime(item.started_at)} – ${formatTime(item.ended_at)}`;
+    $('history-recap').textContent = item.recap || 'Belum ada rangkuman.';
+    $('history-notes').textContent = item.notes || 'Tidak ada catatan.';
+    $('history-transcript').textContent = item.transcript || 'Transkrip belum tersedia.';
+    const answers = Array.isArray(item.answers) ? item.answers : [];
+    $('history-answers').textContent = answers.length
+      ? answers.map(entry => `T: ${entry.question}\nJ: ${entry.answer}`).join('\n\n')
+      : 'Belum ada tanya jawab.';
+    $('history-state').textContent = '';
+    $('history-detail').hidden = false;
+  } catch (error) {
+    $('history-state').textContent = '';
+    $('error').textContent = error.message;
+  }
+}
+
+async function openHistory() {
+  view = 'history';
+  renderMeeting();
+  await loadHistory();
+}
+
+function closeHistory() {
+  view = 'live';
+  renderMeeting();
+  if (!meeting) $('state').textContent = 'Belum ada rapat aktif.';
 }
 
 async function refreshState() {
@@ -70,6 +143,8 @@ async function stream() {
       sessionStorage.removeItem(key);
       $('state').textContent = 'Pairing tidak aktif. Pindai kode baru dari Sela.';
       $('meeting').hidden = true;
+      $('history').hidden = true;
+      $('history-nav').hidden = true;
       return;
     }
     if (!response.ok || !response.body) throw new Error('stream');
@@ -145,9 +220,13 @@ $('ask').addEventListener('submit', async event => {
   const text = $('question').value;
   if (await invoke('ask', text) && $('question').value === text) $('question').value = '';
 });
+$('history-open').addEventListener('click', () => { void openHistory(); });
+$('history-close').addEventListener('click', closeHistory);
 if (!connected) {
   $('state').textContent = 'Pindai kode pairing dari Pengaturan Sela di komputer.';
   $('meeting').hidden = true;
+  $('history-nav').hidden = true;
 } else {
+  renderMeeting();
   void stream();
 }

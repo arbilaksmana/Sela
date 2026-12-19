@@ -62,7 +62,31 @@ async function openApp() {
   const embeddings = historyEmbeddings(meetings, state => {
     if (!win.isDestroyed()) win.webContents.send('sela:history-index-update', state);
   }, fetch, async () => (await providers.embedding())?.key ?? '');
-  const mirror = createPhoneMirror({ state: meetings.active, action: mirrorAction });
+  const mirror = createPhoneMirror({
+    state: meetings.active,
+    action: mirrorAction,
+    history: {
+      list: () => {
+        const active = meetings.active()?.id;
+        return meetings.list('', '').filter(row => row.ended_at && row.id !== active).slice(0, 50).map(row => ({
+          id: row.id, title: row.title, started_at: row.started_at, ended_at: row.ended_at,
+        }));
+      },
+      get: id => {
+        try {
+          const active = meetings.active()?.id;
+          const meeting = meetings.get(id);
+          if (!meeting.ended_at || meeting.id === active) return null;
+          return {
+            id: meeting.id, title: meeting.title, started_at: meeting.started_at, ended_at: meeting.ended_at,
+            notes: meeting.notes, transcript: meeting.transcript,
+            recap: meeting.recap?.state === 'ready' ? meeting.recap.body : '',
+            answers: meeting.answers.map(answer => ({ question: answer.question, answer: answer.answer })),
+          };
+        } catch { return null; }
+      },
+    },
+  });
   const google = googleCalendar(join(directory, 'calendar-google.bin'), safeStorage, url => shell.openExternal(url));
   const outlook = outlookCalendar(join(directory, 'calendar-outlook.bin'), safeStorage, url => shell.openExternal(url));
   const feed = calendarFeed(join(directory, 'calendar-feed.bin'), safeStorage, maxCalendarSize);

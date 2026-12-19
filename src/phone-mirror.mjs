@@ -40,7 +40,7 @@ function authorized(header, token) {
   return Boolean(token && match && timingSafeEqual(Buffer.from(match[1]), Buffer.from(token)));
 }
 
-export function createPhoneMirror({ state, action, port = 4123 }) {
+export function createPhoneMirror({ state, action, history = {}, port = 4123 }) {
   let instance;
   let changing = false;
   let busy = false;
@@ -84,19 +84,36 @@ export function createPhoneMirror({ state, action, port = 4123 }) {
     if (!hosts.includes(origin) || (req.headers.origin && req.headers.origin !== origin)) {
       return json(res, 403, { error: 'Alamat tidak diizinkan.' });
     }
-    const file = files.get(req.url);
+    const url = new URL(req.url, origin);
+    const pathname = url.pathname;
+    const file = files.get(pathname);
     if (file && req.method === 'GET') {
       const bytes = await readFile(new URL(file[0], import.meta.url));
       res.writeHead(200, { ...headers, 'Content-Type': file[1] });
       res.end(bytes);
       return;
     }
-    const snapshot = req.url === '/state' && req.method === 'GET';
-    const stream = req.url === '/events' && req.method === 'GET';
-    const command = req.url === '/action' && req.method === 'POST';
-    if (!snapshot && !stream && !command) return json(res, 404, { error: 'Halaman tidak ditemukan.' });
+    const snapshot = pathname === '/state' && req.method === 'GET';
+    const stream = pathname === '/events' && req.method === 'GET';
+    const command = pathname === '/action' && req.method === 'POST';
+    const historyList = pathname === '/history' && req.method === 'GET';
+    const historyDetail = pathname === '/meeting' && req.method === 'GET';
+    if (!snapshot && !stream && !command && !historyList && !historyDetail) {
+      return json(res, 404, { error: 'Halaman tidak ditemukan.' });
+    }
     const token = instance?.token;
     if (!authorized(req.headers.authorization, token)) return json(res, 401, { error: 'Pindai kode pairing yang aktif.' });
+    if (historyList) {
+      return json(res, 200, { meetings: typeof history.list === 'function' ? history.list() : [] });
+    }
+    if (historyDetail) {
+      const id = Number(url.searchParams.get('id'));
+      if (!Number.isSafeInteger(id) || id < 1) return json(res, 400, { error: 'Rapat tidak valid.' });
+      let meeting = null;
+      try { meeting = typeof history.get === 'function' ? history.get(id) : null; } catch { meeting = null; }
+      if (!meeting) return json(res, 404, { error: 'Rapat selesai tidak ditemukan.' });
+      return json(res, 200, { meeting });
+    }
     if (snapshot) return json(res, 200, { meeting: state() });
     if (stream) {
       const owner = instance;

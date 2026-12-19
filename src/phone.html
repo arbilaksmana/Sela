@@ -11,6 +11,10 @@
   <main>
     <header><span class="mark" aria-hidden="true">S</span><h1>Phone Mirror</h1></header>
     <p id="state" role="status">Menghubungkan...</p>
+    <div class="actions" id="history-nav" hidden>
+      <button type="button" id="history-open">Riwayat rapat</button>
+      <button type="button" id="history-close" hidden>Kembali ke rapat</button>
+    </div>
     <section id="meeting" hidden>
       <h2 id="title"></h2>
       <section class="panel" aria-labelledby="answer-title">
@@ -37,6 +41,19 @@
         <button type="button" data-action="show-panel">Tampilkan panel desktop</button>
         <button type="button" data-action="hide-panel">Sembunyikan panel desktop</button>
       </div>
+    </section>
+    <section id="history" hidden>
+      <h2>Rapat selesai</h2>
+      <p id="history-state" role="status"></p>
+      <ul id="history-list"></ul>
+      <article id="history-detail" hidden>
+        <h3 id="history-title"></h3>
+        <p id="history-time" class="field-hint"></p>
+        <details class="panel" open><summary>Rangkuman</summary><p id="history-recap"></p></details>
+        <details class="panel"><summary>Catatan</summary><p id="history-notes"></p></details>
+        <details class="panel"><summary>Transkrip</summary><p id="history-transcript"></p></details>
+        <details class="panel"><summary>Tanya jawab</summary><p id="history-answers"></p></details>
+      </article>
     </section>
     <p id="error" role="alert"></p>
   </main>

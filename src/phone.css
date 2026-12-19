@@ -25,6 +25,9 @@ h3, p { margin: 0; }
 .panel { background: var(--surface); border: 1px solid var(--edge); border-radius: .75rem; margin-bottom: .7rem; padding: .65rem; }
 .panel p:not(:empty) { margin-top: .3rem; white-space: pre-wrap; }
 #transcript { max-height: 12rem; overflow-y: auto; overscroll-behavior: contain; }
+#history-list { list-style: none; margin: 0 0 .7rem; padding: 0; display: grid; gap: .45rem; }
+#history-list button { width: 100%; text-align: left; }
+#history-recap, #history-notes, #history-transcript { white-space: pre-wrap; }
 .actions, form, #state:not(:empty), #error:not(:empty) { margin: .65rem 0; }
 button, textarea { min-height: 2.65rem; padding: .4rem .55rem; font: inherit; border: 1px solid var(--edge); background: var(--surface); color: var(--ink); border-radius: .5rem; }
 button { cursor: pointer; }
