@@ -13,7 +13,6 @@ let pending = false;
 let meeting;
 let progressText = null;
 let view = 'live';
-let history;
 
 async function request(path, action) {
   const headers = { Authorization: `Bearer ${token}` };
