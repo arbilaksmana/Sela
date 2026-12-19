@@ -108,6 +108,14 @@ export function openMeetings(path) {
         id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL CHECK(enabled IN (0, 1))
       ) STRICT;
       INSERT OR IGNORE INTO auto_end_setting VALUES(1, 0);
+      CREATE TABLE IF NOT EXISTS call_detect_setting (
+        id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL CHECK(enabled IN (0, 1))
+      ) STRICT;
+      INSERT OR IGNORE INTO call_detect_setting VALUES(1, 0);
+      CREATE TABLE IF NOT EXISTS screen_snapshot_setting (
+        id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL CHECK(enabled IN (0, 1))
+      ) STRICT;
+      INSERT OR IGNORE INTO screen_snapshot_setting VALUES(1, 0);
       CREATE TABLE IF NOT EXISTS meeting_rating (
         meeting_id INTEGER PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE,
         rating TEXT NOT NULL CHECK(rating IN ('good', 'bad'))
@@ -281,6 +289,10 @@ export function openMeetings(path) {
   const setAutoSpeakerSetting = db.prepare('UPDATE auto_speaker_setting SET enabled = ? WHERE id = 1');
   const autoEndSetting = db.prepare('SELECT enabled FROM auto_end_setting WHERE id = 1');
   const setAutoEndSetting = db.prepare('UPDATE auto_end_setting SET enabled = ? WHERE id = 1');
+  const callDetectSetting = db.prepare('SELECT enabled FROM call_detect_setting WHERE id = 1');
+  const setCallDetectSetting = db.prepare('UPDATE call_detect_setting SET enabled = ? WHERE id = 1');
+  const screenSnapshotSetting = db.prepare('SELECT enabled FROM screen_snapshot_setting WHERE id = 1');
+  const setScreenSnapshotSetting = db.prepare('UPDATE screen_snapshot_setting SET enabled = ? WHERE id = 1');
   const ratingView = db.prepare('SELECT rating FROM meeting_rating WHERE meeting_id = ?');
   const putRating = db.prepare(`INSERT INTO meeting_rating(meeting_id, rating) VALUES(?, ?)
     ON CONFLICT(meeting_id) DO UPDATE SET rating = excluded.rating`);
@@ -474,6 +486,18 @@ export function openMeetings(path) {
     setAutoEndEnabled(enabled) {
       if (typeof enabled !== 'boolean') throw new Error('Gunakan pilihan akhiri otomatis yang tersedia.');
       setAutoEndSetting.run(Number(enabled));
+      return enabled;
+    },
+    callDetectEnabled: () => Boolean(callDetectSetting.get().enabled),
+    setCallDetectEnabled(enabled) {
+      if (typeof enabled !== 'boolean') throw new Error('Gunakan pilihan deteksi panggilan yang tersedia.');
+      setCallDetectSetting.run(Number(enabled));
+      return enabled;
+    },
+    screenSnapshotEnabled: () => Boolean(screenSnapshotSetting.get().enabled),
+    setScreenSnapshotEnabled(enabled) {
+      if (typeof enabled !== 'boolean') throw new Error('Gunakan pilihan snapshot layar yang tersedia.');
+      setScreenSnapshotSetting.run(Number(enabled));
       return enabled;
     },
     saveLiveRecap(id, body) {

@@ -37,6 +37,8 @@ import { defaultShortcuts, meetingShortcuts } from './shortcuts.mjs';
 import { followUpDraft, mailtoUrl } from './follow-up.mjs';
 import { mcpServer } from './mcp-server.mjs';
 import { resolveSlashMode } from './skill-import.mjs';
+import { detectActiveCall } from './call-detect.mjs';
+import { createScreenSnapshots } from './screen-snapshots.mjs';
 
 const page = new URL('./index.html', import.meta.url);
 const overlayPage = new URL('./overlay.html', import.meta.url);
@@ -94,6 +96,15 @@ async function openApp() {
   const calendar = openCalendar(join(directory, 'calendar.ics'), google, feed, outlook);
   const browserCapture = captureQueue();
   const screenCapture = screenContext(options => desktopCapturer.getSources(options));
+  const snapshots = createScreenSnapshots({
+    capture: async () => {
+      const primary = screen.getPrimaryDisplay();
+      const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1280, height: 720 } });
+      const source = sources.find(item => item.id === `screen:${primary.id}:0`) ?? sources[0];
+      if (!source || source.thumbnail.isEmpty()) return undefined;
+      return `data:image/jpeg;base64,${source.thumbnail.toJPEG(80).toString('base64')}`;
+    },
+  });
   const ocr = screenOcr();
   const connector = noteConnectors(join(directory, 'notes-connector.json'), safeStorage);
   const mcp = mcpServer({ meetings, path: join(directory, 'mcp.json') });
@@ -119,6 +130,10 @@ async function openApp() {
   let audioQuestion;
   let liveRecaps;
   let notepadWin;
+  let callPending;
+  let callAutoStartedId;
+  let callAbsentSince;
+  let callPolling = false;
   let lastActivity = Date.now();
   const autoEndTimer = setInterval(() => {
     const active = meetings.active();
@@ -127,12 +142,67 @@ async function openApp() {
     void endMeeting(active.id).catch(error => console.error('Akhiri rapat otomatis gagal:', error.message));
   }, 60_000);
   autoEndTimer.unref?.();
+  function startDetectedCall(pending) {
+    if (callPending !== pending) return;
+    clearTimeout(pending.timer);
+    callPending = undefined;
+    if (meetings.active()) return;
+    const id = start(`Rapat ${pending.call.label}`, undefined, false);
+    callAutoStartedId = id;
+    callAbsentSince = undefined;
+    if (!win.isDestroyed()) win.webContents.send('sela:show-active', id);
+    void openOverlay(true).catch(() => {});
+  }
+  function handleDetectedCall(call) {
+    const active = meetings.active();
+    if (active) {
+      if (callPending) { clearTimeout(callPending.timer); callPending = undefined; }
+      if (callAutoStartedId === active.id) {
+        if (call) callAbsentSince = undefined;
+        else if (!callAbsentSince) callAbsentSince = Date.now();
+        else if (Date.now() - callAbsentSince >= 30_000) {
+          const id = active.id;
+          callAutoStartedId = undefined;
+          callAbsentSince = undefined;
+          void endMeeting(id).catch(error => console.error('Akhiri rapat otomatis gagal:', error.message));
+        }
+      }
+      return;
+    }
+    callAutoStartedId = undefined;
+    callAbsentSince = undefined;
+    if (!call) {
+      if (callPending) { clearTimeout(callPending.timer); callPending = undefined; }
+      return;
+    }
+    if (callPending) return;
+    const pending = { call, timer: undefined };
+    callPending = pending;
+    try {
+      const note = new Notification({
+        title: `Rapat ${call.label} terdeteksi`,
+        body: 'Sela mulai mencatat dalam 10 detik. Klik untuk mulai sekarang.',
+      });
+      note.on('click', () => startDetectedCall(pending));
+      note.show();
+    } catch { /* Notification may be unavailable. */ }
+    pending.timer = setTimeout(() => startDetectedCall(pending), 10_000);
+  }
+  const callTimer = setInterval(() => {
+    if (callPolling || !meetings.callDetectEnabled()) return;
+    callPolling = true;
+    void detectActiveCall().then(handleDetectedCall).catch(() => {}).finally(() => { callPolling = false; });
+  }, 6_000);
+  callTimer.unref?.();
   app.once('will-quit', () => {
     liveRecaps?.clear();
     clearInterval(autoEndTimer);
+    clearInterval(callTimer);
+    if (callPending) clearTimeout(callPending.timer);
     shortcuts.deactivate();
     globalShortcut.unregister('CommandOrControl+Shift+D');
     globalShortcut.unregister('CommandOrControl+Shift+N');
+    snapshots.stop();
     void mirror.stop();
     void companion.stop();
     void mcp.stop();
@@ -311,6 +381,7 @@ async function openApp() {
     const id = meetings.start(title, event, notepad);
     lastActivity = Date.now();
     shortcuts.activate();
+    if (meetings.screenSnapshotEnabled()) snapshots.start(id);
     publishNotepad();
     return id;
   }
@@ -325,6 +396,7 @@ async function openApp() {
     if (audioQuestion?.id === id) audioQuestion = undefined;
     shortcuts.activate();
     embeddings.start();
+    if (meetings.screenSnapshotEnabled()) snapshots.start(id);
     publishNotepad();
     return id;
   });
@@ -412,6 +484,20 @@ async function openApp() {
   handle('auto-speaker-enable', meetings.setAutoSpeakerNamesEnabled);
   handle('auto-end-setting', meetings.autoEndEnabled);
   handle('auto-end-enable', meetings.setAutoEndEnabled);
+  handle('call-detect-setting', meetings.callDetectEnabled);
+  handle('call-detect-enable', enabled => {
+    const value = meetings.setCallDetectEnabled(enabled);
+    if (!value && callPending) { clearTimeout(callPending.timer); callPending = undefined; }
+    return value;
+  });
+  handle('screen-snapshot-setting', meetings.screenSnapshotEnabled);
+  handle('screen-snapshot-enable', enabled => {
+    const value = meetings.setScreenSnapshotEnabled(enabled);
+    const active = meetings.active();
+    if (value && active) snapshots.start(active.id);
+    if (!value) snapshots.stop();
+    return value;
+  });
   handle('calendar-reminders-setting', meetings.calendarRemindersEnabled);
   handle('calendar-reminders-enable', async enabled => {
     const value = meetings.setCalendarRemindersEnabled(enabled);
@@ -503,6 +589,7 @@ async function openApp() {
     if (lastAuto?.id === id) lastAuto = undefined;
     if (audioQuestion?.id === id) audioQuestion = undefined;
     screenCapture.clear();
+    snapshots.stop(id);
     ocr.cancel();
     clearCapture(id);
     if (!meetings.active()) {
@@ -852,7 +939,8 @@ async function openApp() {
       if (!meetings.isActive(id)) throw new Error('Rapat sudah tidak aktif.');
       capture = browserCapture.take(id);
     }
-    const context = capture?.content ?? coding ?? undefined;
+    const snapshot = !capture && !coding && meetings.screenSnapshotEnabled() ? snapshots.latest(id) : undefined;
+    const context = capture?.content ?? coding ?? (snapshot ? { images: [snapshot] } : undefined);
     try {
       const webSearch = await searching;
       const sources = collectAnswerSources({ references, modeContext, history, webSearch, profileContext, context });

@@ -584,6 +584,14 @@
           <p class="field-hint" id="auto-end-hint">Berlaku saat transkripsi aktif. Rapat berakhir dan rangkuman diproses seperti biasa.</p>
           <p id="auto-end-status" role="status"></p>
           <p id="auto-end-error" role="alert"></p>
+          <label class="check"><input id="call-detect" type="checkbox" aria-describedby="call-detect-hint"> Deteksi panggilan dan mulai rapat otomatis</label>
+          <p class="field-hint" id="call-detect-hint">Memeriksa jendela Zoom, Microsoft Teams, Webex, Slack, dan Google Meet di browser setiap beberapa detik. Saat panggilan terdeteksi, notifikasi muncul dan rapat mulai otomatis setelah 10 detik.</p>
+          <p id="call-detect-status" role="status"></p>
+          <p id="call-detect-error" role="alert"></p>
+          <label class="check"><input id="screen-snapshot" type="checkbox" aria-describedby="screen-snapshot-hint"> Snapshot layar bersama tiap 10 detik</label>
+          <p class="field-hint" id="screen-snapshot-hint">Saat rapat aktif, Sela mengambil gambar layar utama setiap 10 detik dan melampirkan snapshot terbaru ke pertanyaan manual. Memerlukan model vision. Snapshot tidak disimpan ke disk.</p>
+          <p id="screen-snapshot-status" role="status"></p>
+          <p id="screen-snapshot-error" role="alert"></p>
           <div class="integration-row">
             <div><h4>Google Calendar</h4><p id="google-calendar-state" class="field-hint"></p></div>
             <div class="actions">

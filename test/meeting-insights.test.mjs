@@ -93,6 +93,28 @@ test('auto-end setting persists and rejects non-boolean values', () => {
   } finally { repo.close(); }
 });
 
+test('call detection setting persists and rejects non-boolean values', () => {
+  const repo = openMeetings(':memory:');
+  try {
+    assert.equal(repo.callDetectEnabled(), false);
+    assert.equal(repo.setCallDetectEnabled(true), true);
+    assert.equal(repo.callDetectEnabled(), true);
+    assert.equal(repo.setCallDetectEnabled(false), false);
+    assert.throws(() => repo.setCallDetectEnabled('yes'), /deteksi panggilan/);
+  } finally { repo.close(); }
+});
+
+test('screen snapshot setting persists and rejects non-boolean values', () => {
+  const repo = openMeetings(':memory:');
+  try {
+    assert.equal(repo.screenSnapshotEnabled(), false);
+    assert.equal(repo.setScreenSnapshotEnabled(true), true);
+    assert.equal(repo.screenSnapshotEnabled(), true);
+    assert.equal(repo.setScreenSnapshotEnabled(false), false);
+    assert.throws(() => repo.setScreenSnapshotEnabled(1), /snapshot layar/);
+  } finally { repo.close(); }
+});
+
 test('overlay opacity and custom actions validate limits and persist', () => {
   const repo = openMeetings(':memory:');
   try {

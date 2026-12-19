@@ -165,6 +165,56 @@ export function initSettings(onModelSaved) {
       autoEnd.disabled = false;
     }
   });
+  const callDetect = $('call-detect');
+  callDetect.disabled = true;
+  function showCallDetectError(error) {
+    $('call-detect-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+  }
+  void api.callDetectEnabled().then(enabled => {
+    callDetect.checked = enabled;
+    callDetect.disabled = false;
+  }).catch(showCallDetectError);
+  callDetect.addEventListener('change', async () => {
+    const enabled = callDetect.checked;
+    callDetect.disabled = true;
+    $('call-detect-error').textContent = $('call-detect-status').textContent = '';
+    try {
+      callDetect.checked = await api.setCallDetectEnabled(enabled);
+      $('call-detect-status').textContent = enabled
+        ? 'Sela akan menawarkan dan memulai rapat otomatis saat panggilan terdeteksi.'
+        : 'Deteksi panggilan dimatikan.';
+    } catch (error) {
+      callDetect.checked = !enabled;
+      showCallDetectError(error);
+    } finally {
+      callDetect.disabled = false;
+    }
+  });
+  const screenSnapshot = $('screen-snapshot');
+  screenSnapshot.disabled = true;
+  function showSnapshotError(error) {
+    $('screen-snapshot-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+  }
+  void api.screenSnapshotEnabled().then(enabled => {
+    screenSnapshot.checked = enabled;
+    screenSnapshot.disabled = false;
+  }).catch(showSnapshotError);
+  screenSnapshot.addEventListener('change', async () => {
+    const enabled = screenSnapshot.checked;
+    screenSnapshot.disabled = true;
+    $('screen-snapshot-error').textContent = $('screen-snapshot-status').textContent = '';
+    try {
+      screenSnapshot.checked = await api.setScreenSnapshotEnabled(enabled);
+      $('screen-snapshot-status').textContent = enabled
+        ? 'Snapshot layar utama diambil setiap 10 detik selama rapat aktif.'
+        : 'Snapshot layar dimatikan.';
+    } catch (error) {
+      screenSnapshot.checked = !enabled;
+      showSnapshotError(error);
+    } finally {
+      screenSnapshot.disabled = false;
+    }
+  });
   autoSpeakerNames.addEventListener('change', async () => {
     const enabled = autoSpeakerNames.checked;
     autoSpeakerNames.disabled = true;

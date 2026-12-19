@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { detectActiveCall, detectCallApp, parseWindowList } from '../src/call-detect.mjs';
+
+test('call detection recognizes meeting windows and ignores ordinary app windows', () => {
+  assert.deepEqual(detectCallApp([
+    { name: 'Code', title: 'main.mjs - Visual Studio Code' },
+    { name: 'Zoom', title: 'Zoom Meeting' },
+  ]), { app: 'zoom', label: 'Zoom', title: 'Zoom Meeting' });
+  assert.equal(detectCallApp([{ name: 'chrome', title: 'Inbox - Gmail - Google Chrome' }]), null);
+  assert.deepEqual(detectCallApp([{ name: 'msedge', title: 'Meet - abc-defg - Google Chrome' }]), {
+    app: 'meet', label: 'Google Meet', title: 'Meet - abc-defg - Google Chrome',
+  });
+  assert.deepEqual(detectCallApp([{ name: 'slack', title: 'Huddle with Nina' }]).app, 'slack');
+  assert.deepEqual(detectCallApp([{ name: 'Teams', title: 'Meeting | Microsoft Teams' }]).app, 'teams');
+  assert.equal(detectCallApp([{ name: 'Teams', title: 'Chat | Microsoft Teams' }]), null);
+  assert.equal(detectCallApp([{ name: 'slack', title: 'general - Sela - Slack' }]), null);
+});
+
+test('Windows process list JSON parses single objects and filters empty titles', () => {
+  assert.deepEqual(parseWindowList('{"ProcessName":"Zoom","MainWindowTitle":"Zoom Meeting"}'), [
+    { name: 'Zoom', title: 'Zoom Meeting' },
+  ]);
+  assert.deepEqual(parseWindowList('[{"ProcessName":"Code","MainWindowTitle":"main.mjs"},{"ProcessName":"x","MainWindowTitle":""}]'), [
+    { name: 'Code', title: 'main.mjs' }, { name: 'x', title: '' },
+  ]);
+  assert.deepEqual(parseWindowList('not json'), []);
+  assert.deepEqual(parseWindowList(''), []);
+});
+
+test('detectActiveCall reads the injected command output and returns the matching app', async () => {
+  const original = process.platform;
+  Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+  try {
+    const call = await detectActiveCall((file, args, options, callback) => {
+      assert.equal(file, 'powershell.exe');
+      assert.equal(options.windowsHide, true);
+      callback(null, JSON.stringify([{ ProcessName: 'CiscoCollabHost', MainWindowTitle: 'Webex Meeting' }]));
+    });
+    assert.equal(call.app, 'webex');
+    const none = await detectActiveCall((_file, _args, _options, callback) => callback(new Error('denied')));
+    assert.equal(none, null);
+  } finally {
+    Object.defineProperty(process, 'platform', { value: original, configurable: true });
+  }
+});

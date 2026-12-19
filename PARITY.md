@@ -23,12 +23,13 @@ Sudah diimplementasikan dan diverifikasi pada putaran ini:
 - **Phone Mirror untuk rapat selesai**: halaman HP yang sudah dipasangkan dapat membuka daftar rapat selesai dan detail baca-saja (ringkasan, catatan, transkrip, tanya jawab) lewat token pairing yang dapat dicabut (`src/phone-mirror.mjs`, `src/phone.mjs`).
 - **Embedding OpenAI-compatible**: indeks semantik memakai endpoint `POST {base}/embeddings` dengan URL dasar HTTPS, ID model, dan API key tersimpan aman di `providers.json`; re-index otomatis hanya saat endpoint atau model berubah (`src/history-embeddings.mjs`, `src/provider-settings.mjs`).
 - **Notepad terpisah**: jendela Notepad `alwaysOnTop` yang dibuka lewat tombol ruang kerja atau `Ctrl+Shift+N` tanpa merebut fokus, tersinkron dua arah dengan catatan rapat utama dan ruang kerja (`src/notepad.html`, `src/notepad.mjs`, `src/main.mjs`).
+- **Deteksi panggilan otomatis**: sakelar di Pengaturan > Catatan rapat memeriksa jendela Zoom, Microsoft Teams, Webex, Slack, dan Google Meet di browser tiap 6 detik; notifikasi muncul dan rapat dimulai otomatis setelah 10 detik, lalu berakhir otomatis 30 detik setelah jendela panggilan hilang (`src/call-detect.mjs`, `src/main.mjs`). Pencocokan memakai nama proses dan judul jendela Windows.
+- **Snapshot layar bersama**: sakelar opt-in mengambil gambar layar utama tiap 10 detik selama rapat aktif dan melampirkan snapshot terbaru ke pertanyaan manual sebagai gambar vision; snapshot hanya di memori dan berhenti saat rapat berakhir (`src/screen-snapshots.mjs`, `src/main.mjs`).
 
 Selisih yang masih terbuka setelah putaran ini:
 
 - Provider native (protokol asli Gemini/Claude/Groq LLM/DeepSeek/OpenRouter/NVIDIA dan login Codex); saat ini tersedia sebagai endpoint OpenAI-compatible/preset.
-- Deteksi aplikasi panggilan untuk mulai rapat otomatis dan snapshot layar bersama tiap 10 detik.
-- Daftar pintasan global lengkap ala Natively (di luar panel, tangkap konteks, dan dikte clipboard).
+- Daftar pintasan global lengkap ala Natively (di luar panel, tangkap konteks, dikte clipboard, dan Notepad).
 - Fitur stealth/penyamaran proses, mouse passthrough, dan stealth typing dipisahkan sebagai keputusan opt-in terpisah dan tidak diimplementasikan pada putaran ini.
 - Auto-updater, penandatanganan installer, dan dukungan macOS.
 
