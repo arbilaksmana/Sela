@@ -22,11 +22,11 @@ Sudah diimplementasikan dan diverifikasi pada putaran ini:
 - **Skills**: impor file Markdown `SKILL.md` (frontmatter name/description) menjadi mode kustom dan panggil dengan `/nama` di awal pertanyaan (`src/skill-import.mjs`, `src/modes-ui.mjs`).
 - **Phone Mirror untuk rapat selesai**: halaman HP yang sudah dipasangkan dapat membuka daftar rapat selesai dan detail baca-saja (ringkasan, catatan, transkrip, tanya jawab) lewat token pairing yang dapat dicabut (`src/phone-mirror.mjs`, `src/phone.mjs`).
 - **Embedding OpenAI-compatible**: indeks semantik memakai endpoint `POST {base}/embeddings` dengan URL dasar HTTPS, ID model, dan API key tersimpan aman di `providers.json`; re-index otomatis hanya saat endpoint atau model berubah (`src/history-embeddings.mjs`, `src/provider-settings.mjs`).
+- **Notepad terpisah**: jendela Notepad `alwaysOnTop` yang dibuka lewat tombol ruang kerja atau `Ctrl+Shift+N` tanpa merebut fokus, tersinkron dua arah dengan catatan rapat utama dan ruang kerja (`src/notepad.html`, `src/notepad.mjs`, `src/main.mjs`).
 
 Selisih yang masih terbuka setelah putaran ini:
 
 - Provider native (protokol asli Gemini/Claude/Groq LLM/DeepSeek/OpenRouter/NVIDIA dan login Codex); saat ini tersedia sebagai endpoint OpenAI-compatible/preset.
-- Jendela Notepad terpisah yang tidak mengambil fokus.
 - Deteksi aplikasi panggilan untuk mulai rapat otomatis dan snapshot layar bersama tiap 10 detik.
 - Daftar pintasan global lengkap ala Natively (di luar panel, tangkap konteks, dan dikte clipboard).
 - Fitur stealth/penyamaran proses, mouse passthrough, dan stealth typing dipisahkan sebagai keputusan opt-in terpisah dan tidak diimplementasikan pada putaran ini.

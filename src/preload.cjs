@@ -149,6 +149,10 @@ contextBridge.exposeInMainWorld('sela', {
   onAnswerProgress: handler => {
     ipcRenderer.on('sela:answer-progress', (_event, id, text) => handler(id, text));
   },
+  openNotepad: () => invoke('open-notepad'),
+  onNotesUpdate: handler => {
+    ipcRenderer.on('sela:notes-update', (_event, id, notes) => handler(id, notes));
+  },
 });
 contextBridge.exposeInMainWorld('selaOverlay', {
   state: () => invoke('overlay-state'),
@@ -182,4 +186,11 @@ contextBridge.exposeInMainWorld('selaOverlay', {
   onLiveSpeechError: handler => {
     ipcRenderer.on('sela:live-speech-error', (_event, id, text) => handler(id, text));
   },
+});
+contextBridge.exposeInMainWorld('selaNotepad', {
+  state: () => invoke('notepad-state'),
+  save: notes => invoke('notepad-save', notes),
+  close: () => invoke('notepad-close'),
+  workspace: () => invoke('notepad-workspace'),
+  onUpdate: handler => { ipcRenderer.on('sela:notepad-update', (_event, state) => handler(state)); },
 });

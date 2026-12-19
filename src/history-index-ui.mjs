@@ -17,7 +17,7 @@ export function initHistoryIndex(api) {
     disable.hidden = !next.config;
     build.textContent = next.config ? 'Simpan dan lanjutkan indeks' : 'Aktifkan indeks';
     if (updateFields && next.config) {
-      endpoint.value = next.config.endpoint;
+      endpoint.value = next.config.endpoint.replace(/\/embeddings$/, '');
       model.value = next.config.model;
     }
     status.textContent = !next.config ? 'Indeks embedding belum aktif. Tanya riwayat memakai kata kunci.'

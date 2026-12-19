@@ -40,6 +40,13 @@ const refreshSpeakers = initSpeakers(() => current, async () => {
   await save();
   status('Nama pembicara disimpan.');
 });
+api.onNotesUpdate((id, notes) => {
+  if (!current || current.id !== id || $('notes').value === notes) return;
+  current.notes = notes;
+  $('notes').value = notes;
+  renderRecap();
+});
+$('notepad').addEventListener('click', () => { void api.openNotepad(); });
 const templateSelect = $('recap-template');
 const captureActions = new Set(['capture-toggle', 'overlay', 'end', 'open-screen', 'capture-coding', 'model-refresh', 'live-recap-generate']);
 const templateMap = new Map();

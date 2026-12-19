@@ -40,6 +40,7 @@ import { resolveSlashMode } from './skill-import.mjs';
 
 const page = new URL('./index.html', import.meta.url);
 const overlayPage = new URL('./overlay.html', import.meta.url);
+const notepadPage = new URL('./notepad.html', import.meta.url);
 const preload = fileURLToPath(new URL('./preload.cjs', import.meta.url));
 
 if (!app.requestSingleInstanceLock()) {
@@ -117,6 +118,7 @@ async function openApp() {
   let lastAuto;
   let audioQuestion;
   let liveRecaps;
+  let notepadWin;
   let lastActivity = Date.now();
   const autoEndTimer = setInterval(() => {
     const active = meetings.active();
@@ -130,6 +132,7 @@ async function openApp() {
     clearInterval(autoEndTimer);
     shortcuts.deactivate();
     globalShortcut.unregister('CommandOrControl+Shift+D');
+    globalShortcut.unregister('CommandOrControl+Shift+N');
     void mirror.stop();
     void companion.stop();
     void mcp.stop();
@@ -207,10 +210,53 @@ async function openApp() {
   app.on('second-instance', showWorkspace);
   app.on('window-all-closed', () => app.quit());
   let overlayCollapsed = false;
+  function notepadState() {
+    const active = meetings.active();
+    if (!active) return null;
+    const meeting = meetings.get(active.id);
+    return { id: meeting.id, title: meeting.title, notes: meeting.notes, state: meeting.ended_at ? 'ended' : 'active' };
+  }
+  function publishNotepad() {
+    if (notepadWin && !notepadWin.isDestroyed() && notepadWin.webContents.mainFrame?.url === notepadPage.href) {
+      notepadWin.webContents.send('sela:notepad-update', notepadState());
+    }
+  }
+  async function openNotepad() {
+    if (notepadWin && !notepadWin.isDestroyed()) {
+      if (!notepadWin.isVisible()) notepadWin.showInactive();
+      return;
+    }
+    const { workArea } = screen.getDisplayMatching(win.getBounds());
+    const width = Math.min(430, workArea.width - 24);
+    const height = Math.min(560, workArea.height - 48);
+    const pad = new BrowserWindow({
+      title: 'Sela Notepad', width, height,
+      x: workArea.x + workArea.width - width - 12, y: workArea.y + 48,
+      minWidth: 280, minHeight: 320, alwaysOnTop: true, show: false,
+      webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    notepadWin = pad;
+    pad.removeMenu();
+    pad.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    pad.webContents.on('will-navigate', event => event.preventDefault());
+    pad.once('closed', () => { if (notepadWin === pad) notepadWin = undefined; });
+    try {
+      await pad.loadURL(notepadPage.href);
+    } catch (error) {
+      if (!pad.isDestroyed()) pad.close();
+      throw error;
+    }
+    if (!pad.isDestroyed()) pad.showInactive();
+  }
+  function toggleNotepad() {
+    if (notepadWin && !notepadWin.isDestroyed() && notepadWin.isVisible()) notepadWin.hide();
+    else void openNotepad().catch(error => console.error('Notepad tidak dapat dibuka:', error.message));
+  }
   function publishOverlay(source) {
     if (overlay && !overlay.isDestroyed() && overlay.webContents.mainFrame?.url === overlayPage.href) {
       overlay.webContents.send('sela:overlay-update', meetings.active(), source);
     }
+    publishNotepad();
   }
   function publishCapture(id) {
     const meta = browserCapture.describe(id);
@@ -243,12 +289,15 @@ async function openApp() {
       overlay.webContents.send('sela:overlay-toggle');
     } else void openOverlay(true).catch(() => showWorkspace());
   }
-  win.on('closed', () => { if (overlay && !overlay.isDestroyed()) overlay.close(); });
+  win.on('closed', () => {
+    if (overlay && !overlay.isDestroyed()) overlay.close();
+    if (notepadWin && !notepadWin.isDestroyed()) notepadWin.close();
+  });
 
   function handle(name, fn, surface = 'workspace') {
     ipcMain.handle(`sela:${name}`, (event, ...args) => {
-      const expected = surface === 'overlay' ? overlay : win;
-      const url = surface === 'overlay' ? overlayPage.href : page.href;
+      const expected = surface === 'overlay' ? overlay : surface === 'notepad' ? notepadWin : win;
+      const url = surface === 'overlay' ? overlayPage.href : surface === 'notepad' ? notepadPage.href : page.href;
       if (!expected || expected.isDestroyed() || event.sender !== expected.webContents ||
           event.senderFrame !== expected.webContents.mainFrame || event.senderFrame.url !== url) {
         throw new Error('Permintaan tidak diizinkan.');
@@ -262,6 +311,7 @@ async function openApp() {
     const id = meetings.start(title, event, notepad);
     lastActivity = Date.now();
     shortcuts.activate();
+    publishNotepad();
     return id;
   }
   handle('start', (title, matchCalendar, notepad) => {
@@ -275,6 +325,7 @@ async function openApp() {
     if (audioQuestion?.id === id) audioQuestion = undefined;
     shortcuts.activate();
     embeddings.start();
+    publishNotepad();
     return id;
   });
   async function selectCalendarFile(title, filter, limit) {
@@ -461,6 +512,7 @@ async function openApp() {
     }
     processRecaps();
     embeddings.start();
+    publishNotepad();
   }
   handle('end', endMeeting);
   async function autoNameSpeakers(id) {
@@ -870,6 +922,31 @@ async function openApp() {
     }
   }
   if (meetings.active()) shortcuts.activate();
+  handle('open-notepad', () => { void openNotepad().catch(error => console.error('Notepad tidak dapat dibuka:', error.message)); return true; });
+  handle('notepad-state', notepadState, 'notepad');
+  handle('notepad-save', notes => {
+    if (typeof notes !== 'string' || notes.length > 100_000) throw new Error('Catatan Notepad tidak valid.');
+    const active = meetings.active();
+    if (!active) throw new Error('Mulai rapat atau catatan sebelum menyimpan Notepad.');
+    const meeting = meetings.get(active.id);
+    lastActivity = Date.now();
+    meetings.save(active.id, notes, meeting.transcript);
+    embeddings.start();
+    liveRecaps?.schedule(active.id);
+    publishOverlay();
+    if (!win.isDestroyed()) win.webContents.send('sela:notes-update', active.id, notes);
+    return notepadState();
+  }, 'notepad');
+  handle('notepad-close', () => {
+    if (notepadWin && !notepadWin.isDestroyed()) notepadWin.close();
+    return true;
+  }, 'notepad');
+  handle('notepad-workspace', () => {
+    if (notepadWin && !notepadWin.isDestroyed()) notepadWin.close();
+    showWorkspace();
+    if (!win.isDestroyed()) win.webContents.send('sela:show-active', meetings.active()?.id);
+    return true;
+  }, 'notepad');
   handle('overlay-open', () => openOverlay(true));
   handle('overlay-state', meetings.active, 'overlay');
   handle('overlay-ui', () => ({ opacity: meetings.overlayOpacity(), actions: meetings.overlayActions() }), 'overlay');
@@ -1006,6 +1083,9 @@ async function openApp() {
   if (!globalShortcut.register('CommandOrControl+Shift+D', () => {
     if (!win.isDestroyed()) win.webContents.send('sela:dictate-toggle');
   })) console.warn('Pintasan dikte Ctrl+Shift+D tidak tersedia.');
+  if (!globalShortcut.register('CommandOrControl+Shift+N', () => toggleNotepad())) {
+    console.warn('Pintasan Notepad Ctrl+Shift+N tidak tersedia.');
+  }
   processRecaps();
   embeddings.start();
 }

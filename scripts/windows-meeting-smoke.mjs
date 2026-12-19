@@ -703,6 +703,7 @@ async function testNotepad(main, port) {
   await main.text('#recap-state', 'Rangkuman tersimpan');
   assert.match(recapPrompt, /Pembaruan per orang/);
   assert.match(recapRequest.transcript, /Pembicara 1 - Maya/);
+  await until(() => main.run("!document.querySelector('#recap-template').disabled"), 'recap template enabled after ending');
   await main.run("document.querySelector('#recap-template').value = 'board'; document.querySelector('#recap-template').dispatchEvent(new Event('change'))");
   await main.text('#recap-state', 'versi rapat sebelumnya');
   await until(() => main.run("!document.querySelector('#generate-recap').disabled"), 'new template saved');
@@ -713,6 +714,27 @@ async function testNotepad(main, port) {
   await main.text('#meeting-state', 'Rapat aktif · Catatan');
   assert.equal(await noOverlay(), true);
   assert.equal(await main.run("document.querySelector('#capture-toggle').textContent"), 'Mulai transkripsi');
+  await main.click('#notepad');
+  const pad = await connect(port, 'notepad.html');
+  await pad.text('#status', 'Siap.');
+  assert.equal(await pad.run("document.querySelector('#notepad-notes').disabled"), false);
+  const mainNotes = await main.run("document.querySelector('#notes').value");
+  assert.equal(await pad.run("document.querySelector('#notepad-notes').value"), mainNotes);
+  await pad.run(`(() => {
+    const notes = document.querySelector('#notepad-notes');
+    notes.value = 'Catatan dari Notepad';
+    notes.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#save').click();
+  })()`);
+  await pad.text('#status', 'Tersimpan.');
+  await until(() => main.run("document.querySelector('#notes').value === 'Catatan dari Notepad'"), 'main notes sync from separate Notepad');
+  await main.run("const n = document.querySelector('#notes'); n.value = 'Catatan dari utama'; n.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#record').requestSubmit()");
+  await until(() => pad.run("document.querySelector('#notepad-notes').value === 'Catatan dari utama'"), 'Notepad sync from main window');
+  await pad.click('#close');
+  await until(async () => {
+    const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    return !pages.some(item => item.url.endsWith('/notepad.html'));
+  }, 'separate Notepad closes');
   assert.ok(await main.run("document.querySelector('#notes').getBoundingClientRect().top < document.querySelector('#meeting-recap').getBoundingClientRect().top"));
   for (const width of [320, 390, 800]) {
     await main.call('Emulation.setDeviceMetricsOverride', { width, height: 650, deviceScaleFactor: 1, mobile: false });

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sela Notepad</title>
+  <link rel="stylesheet" href="./notepad.css">
+  <script type="module" src="./notepad.mjs"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <p class="kicker">Sela Notepad</p>
+        <h1 id="meeting-title">Tidak ada rapat aktif</h1>
+      </div>
+      <button type="button" id="close" class="ghost" aria-label="Tutup Notepad">×</button>
+    </header>
+    <label for="notepad-notes" class="sr-only">Catatan rapat</label>
+    <textarea id="notepad-notes" maxlength="100000" rows="12" placeholder="Tulis catatan rapat di sini..." spellcheck="true" disabled></textarea>
+    <p id="status" role="status">Memuat catatan…</p>
+    <div class="actions">
+      <button type="button" id="save" class="primary" disabled>Simpan</button>
+      <button type="button" id="workspace" disabled>Buka ruang kerja</button>
+    </div>
+  </main>
+</body>
+</html>
