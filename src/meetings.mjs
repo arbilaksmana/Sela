@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { referenceExcerpts } from './reference-excerpts.mjs';
 import { parseSources, formatSources } from './answer-sources.mjs';
 import { cleanCustomTemplate, defaultRecapTemplate, getRecapTemplate } from './recap-templates.mjs';
+import { carryOverItems, deriveTitle, recapEvidence } from './meeting-insights.mjs';
 
 function cleanSources(input) {
   if (!Array.isArray(input)) return [];
@@ -103,6 +104,24 @@ export function openMeetings(path) {
         id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL CHECK(enabled IN (0, 1))
       ) STRICT;
       INSERT OR IGNORE INTO auto_speaker_setting VALUES(1, 0);
+      CREATE TABLE IF NOT EXISTS auto_end_setting (
+        id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL CHECK(enabled IN (0, 1))
+      ) STRICT;
+      INSERT OR IGNORE INTO auto_end_setting VALUES(1, 0);
+      CREATE TABLE IF NOT EXISTS meeting_rating (
+        meeting_id INTEGER PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE,
+        rating TEXT NOT NULL CHECK(rating IN ('good', 'bad'))
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS overlay_ui_setting (
+        id INTEGER PRIMARY KEY CHECK(id = 1),
+        opacity INTEGER NOT NULL CHECK(opacity BETWEEN 30 AND 100)
+      ) STRICT;
+      INSERT OR IGNORE INTO overlay_ui_setting VALUES(1, 72);
+      CREATE TABLE IF NOT EXISTS overlay_actions (
+        id INTEGER PRIMARY KEY,
+        label TEXT NOT NULL,
+        prompt TEXT NOT NULL
+      ) STRICT;
       CREATE TABLE IF NOT EXISTS folders (
         id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE
       ) STRICT;
@@ -260,6 +279,22 @@ export function openMeetings(path) {
   const setCalendarReminderSetting = db.prepare('UPDATE calendar_reminder_setting SET enabled = ? WHERE id = 1');
   const autoSpeakerSetting = db.prepare('SELECT enabled FROM auto_speaker_setting WHERE id = 1');
   const setAutoSpeakerSetting = db.prepare('UPDATE auto_speaker_setting SET enabled = ? WHERE id = 1');
+  const autoEndSetting = db.prepare('SELECT enabled FROM auto_end_setting WHERE id = 1');
+  const setAutoEndSetting = db.prepare('UPDATE auto_end_setting SET enabled = ? WHERE id = 1');
+  const ratingView = db.prepare('SELECT rating FROM meeting_rating WHERE meeting_id = ?');
+  const putRating = db.prepare(`INSERT INTO meeting_rating(meeting_id, rating) VALUES(?, ?)
+    ON CONFLICT(meeting_id) DO UPDATE SET rating = excluded.rating`);
+  const dropRating = db.prepare('DELETE FROM meeting_rating WHERE meeting_id = ?');
+  const previousMeeting = db.prepare(`SELECT id, title, started_at, ended_at FROM meetings
+    WHERE id < ? AND ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`);
+  const previousRecap = db.prepare('SELECT state, body FROM meeting_recaps WHERE meeting_id = ?');
+  const setTitle = db.prepare('UPDATE meetings SET title = ? WHERE id = ?');
+  const overlayUi = db.prepare('SELECT opacity FROM overlay_ui_setting WHERE id = 1');
+  const setOverlayUi = db.prepare('UPDATE overlay_ui_setting SET opacity = ? WHERE id = 1');
+  const actionList = db.prepare('SELECT id, label, prompt FROM overlay_actions ORDER BY id');
+  const actionCount = db.prepare('SELECT count(*) AS count FROM overlay_actions');
+  const insertAction = db.prepare('INSERT INTO overlay_actions(label, prompt) VALUES(?, ?) RETURNING id');
+  const deleteAction = db.prepare('DELETE FROM overlay_actions WHERE id = ?');
   const liveRecapView = db.prepare('SELECT body, updated_at FROM meeting_live_recaps WHERE meeting_id = ?');
   const putLiveRecap = db.prepare(`INSERT INTO meeting_live_recaps(meeting_id, body, updated_at) VALUES(?, ?, ?)
     ON CONFLICT(meeting_id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at`);
@@ -331,6 +366,13 @@ export function openMeetings(path) {
     const row = customTemplateById.get(numeric);
     return row ? { id, title: row.name, context: row.context, sections: JSON.parse(row.sections) } : undefined;
   }
+  function carryOverFor(id) {
+    const previous = previousMeeting.get(id);
+    if (!previous) return null;
+    const recap = previousRecap.get(previous.id);
+    const items = carryOverItems(recap?.state === 'ready' ? recap.body : '');
+    return items.length ? { id: previous.id, title: previous.title, started_at: previous.started_at, items } : null;
+  }
   function embeddingSnapshot(id) {
     const meeting = get(id);
     const recap = recapView.get(id);
@@ -380,6 +422,8 @@ export function openMeetings(path) {
         folder: folder?.name ?? null, folderId: folder?.id ?? null,
         resumed_at: resume?.resumed_at ?? null, prior_ms: resume?.prior_ms ?? 0,
         notepad: Boolean(isNotepad.get(id)),
+        rating: ratingView.get(id)?.rating ?? null,
+        carryOver: carryOverFor(id),
         ...(calendar ? { calendar: JSON.parse(calendar.event) } : {}) };
     },
     template: resolveTemplate,
@@ -424,6 +468,12 @@ export function openMeetings(path) {
     setAutoSpeakerNamesEnabled(enabled) {
       if (typeof enabled !== 'boolean') throw new Error('Gunakan pilihan nama pembicara otomatis yang tersedia.');
       setAutoSpeakerSetting.run(Number(enabled));
+      return enabled;
+    },
+    autoEndEnabled: () => Boolean(autoEndSetting.get().enabled),
+    setAutoEndEnabled(enabled) {
+      if (typeof enabled !== 'boolean') throw new Error('Gunakan pilihan akhiri otomatis yang tersedia.');
+      setAutoEndSetting.run(Number(enabled));
       return enabled;
     },
     saveLiveRecap(id, body) {
@@ -516,10 +566,54 @@ export function openMeetings(path) {
       const meeting = get(id);
       db.exec('BEGIN');
       try {
-        if (end.run(new Date().toISOString(), id).changes &&
-            recapSetting.get().enabled && (meeting.notes.trim() || meeting.transcript.trim())) queueRecap.run(id);
+        if (end.run(new Date().toISOString(), id).changes) {
+          if (/^Rapat\s+\d{1,2}\b/i.test(meeting.title)) {
+            const title = deriveTitle(meeting.notes, meeting.transcript);
+            if (title && title !== meeting.title) setTitle.run(title, id);
+          }
+          if (recapSetting.get().enabled && (meeting.notes.trim() || meeting.transcript.trim())) queueRecap.run(id);
+        }
         db.exec('COMMIT');
       } catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
+    rating: id => ratingView.get(get(id).id)?.rating ?? null,
+    rateRecap(id, rating) {
+      get(id);
+      if (rating !== null && rating !== 'good' && rating !== 'bad') {
+        throw new Error('Pilih penilaian catatan yang tersedia.');
+      }
+      if (rating === null) dropRating.run(id);
+      else putRating.run(id, rating);
+      return rating;
+    },
+    recapEvidence(id) {
+      const meeting = get(id);
+      const recap = recapView.get(id);
+      return recapEvidence({
+        recap: recap?.state === 'ready' ? recap.body : '', transcript: meeting.transcript, notes: meeting.notes,
+      });
+    },
+    overlayOpacity: () => overlayUi.get()?.opacity ?? 72,
+    setOverlayOpacity(value) {
+      const numeric = Number(value);
+      if (!Number.isInteger(numeric) || numeric < 30 || numeric > 100) {
+        throw new Error('Atur opacity panel antara 30 dan 100.');
+      }
+      setOverlayUi.run(numeric);
+      return numeric;
+    },
+    overlayActions: () => actionList.all(),
+    addOverlayAction(label, prompt) {
+      if (actionCount.get().count >= 4) throw new Error('Maksimum empat tombol aksi kustom.');
+      const name = clean(label, 'Nama tombol', 30);
+      const body = clean(prompt, 'Instruksi tombol', 2_000);
+      const { id } = insertAction.get(name, body);
+      return { id, label: name, prompt: body };
+    },
+    removeOverlayAction(id) {
+      if (!Number.isSafeInteger(id)) throw new Error('Aksi kustom tidak valid.');
+      deleteAction.run(id);
+      return actionList.all();
     },
     recapEnabled: () => Boolean(recapSetting.get().enabled),
     setRecapEnabled(enabled) {
@@ -605,6 +699,7 @@ export function openMeetings(path) {
       appendAnswer.run(get(id).id, clean(question, 'Pertanyaan', 4_000),
         clean(answer, 'Jawaban', 100_000), clean(model, 'Model', 200), JSON.stringify(cleanSources(sources)));
     },
+    carryOver: id => carryOverFor(get(id).id),
   };
 }
 

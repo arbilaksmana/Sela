@@ -1,6 +1,6 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { cloudJson, llmConfig, modelConfig, speechConfig } from './cloud.mjs';
-import { whisperEndpoint } from './speech.mjs';
+import { testSpeech, whisperEndpoint } from './speech.mjs';
 
 export async function providerModels(config, request = fetch) {
   let url;
@@ -21,10 +21,32 @@ export async function providerModels(config, request = fetch) {
 }
 
 const defaults = {
-  llm: { kind: 'env', baseUrl: '', model: '' },
+  llm: { kind: 'env', baseUrl: '', model: '', backgroundModel: '', responseLanguage: 'auto' },
   llmFallback: { kind: 'none', baseUrl: '', model: '' },
-  speech: { kind: 'env' },
+  speech: { kind: 'env', dictionary: [] },
 };
+
+function parseDictionary(value) {
+  if (value === undefined || value === null) return [];
+  const terms = [];
+  const add = raw => {
+    if (typeof raw !== 'string') throw new Error('Kamus istilah tidak valid.');
+    const term = raw.trim();
+    if (!term) return;
+    if (term.length < 2 || term.length > 60) throw new Error('Setiap istilah kamus harus 2-60 karakter.');
+    if (terms.some(item => item.toLowerCase() === term.toLowerCase())) return;
+    terms.push(term);
+    if (terms.length > 50) throw new Error('Maksimum 50 istilah kamus.');
+  };
+  if (Array.isArray(value)) {
+    for (const item of value) add(item);
+  } else if (typeof value === 'string') {
+    for (const item of value.split(/[\n,;]+/)) add(item);
+  } else {
+    throw new Error('Kamus istilah tidak valid.');
+  }
+  return terms;
+}
 
 function field(input, max) {
   if (typeof input !== 'string' || input.length > max || /[\x00-\x1f\x7f]/.test(input)) {
@@ -43,7 +65,12 @@ export function providerSettings(path, storage, env = process.env) {
       const parsed = JSON.parse(await readFile(path, 'utf8'));
       return saved = {
         ...defaults, ...parsed,
+        llm: { ...defaults.llm, ...(parsed?.llm ?? {}) },
         llmFallback: { ...defaults.llmFallback, ...(parsed?.llmFallback ?? {}) },
+        speech: {
+          ...defaults.speech, ...(parsed?.speech ?? {}),
+          dictionary: Array.isArray(parsed?.speech?.dictionary) ? parsed.speech.dictionary : [],
+        },
       };
     } catch (error) {
       if (error.code === 'ENOENT') return defaults;
@@ -74,33 +101,50 @@ export function providerSettings(path, storage, env = process.env) {
     return {
       llm: {
         kind: llm.kind, baseUrl: llm.baseUrl, model: llm.model, hasKey: Boolean(llm.secret),
+        backgroundModel: llm.backgroundModel ?? '', responseLanguage: llm.responseLanguage ?? 'auto',
         fallback: {
           kind: llmFallback.kind, baseUrl: llmFallback.baseUrl,
           model: llmFallback.model, hasKey: Boolean(llmFallback.secret),
         },
       },
-      speech: { kind: speech.kind, hasKey: Boolean(speech.secret), endpoint: speech.endpoint ?? '' },
+      speech: {
+        kind: speech.kind, hasKey: Boolean(speech.secret), endpoint: speech.endpoint ?? '',
+        dictionary: Array.isArray(speech.dictionary) ? speech.dictionary : [],
+      },
     };
+  }
+
+  async function resolveLlm() {
+    const { llm, llmFallback } = await load();
+    const primary = llm.kind === 'env'
+      ? llmConfig(env)
+      : modelConfig({ ...llm, local: llm.kind === 'local', key: await secret(llm) });
+    if (!llmFallback || llmFallback.kind === 'none') return primary;
+    const fallback = modelConfig({
+      ...llmFallback, local: llmFallback.kind === 'local', key: await secret(llmFallback),
+    });
+    return { ...primary, fallback };
+  }
+
+  async function resolveSpeech() {
+    const { speech } = await load();
+    const dictionary = Array.isArray(speech.dictionary) ? speech.dictionary : [];
+    if (speech.kind === 'env') return { ...speechConfig(env), dictionary };
+    if (speech.kind === 'whisper') return { provider: 'whisper', endpoint: whisperEndpoint(speech.endpoint), dictionary };
+    return { provider: speech.kind, key: await secret(speech), dictionary };
   }
 
   return {
     view,
-    async llm() {
-      const { llm, llmFallback } = await load();
-      const primary = llm.kind === 'env'
-        ? llmConfig(env)
-        : modelConfig({ ...llm, local: llm.kind === 'local', key: await secret(llm) });
-      if (!llmFallback || llmFallback.kind === 'none') return primary;
-      const fallback = modelConfig({
-        ...llmFallback, local: llmFallback.kind === 'local', key: await secret(llmFallback),
-      });
-      return { ...primary, fallback };
-    },
-    async speech() {
-      const { speech } = await load();
-      if (speech.kind === 'env') return speechConfig(env);
-      if (speech.kind === 'whisper') return { provider: 'whisper', endpoint: whisperEndpoint(speech.endpoint) };
-      return { provider: speech.kind, key: await secret(speech) };
+    llm: resolveLlm,
+    speech: resolveSpeech,
+    async test(section, request = fetch) {
+      if (section === 'llm') {
+        const models = await providerModels(await resolveLlm(), request);
+        return { ok: true, message: `Terhubung. ${models.length} model tersedia.` };
+      }
+      if (section === 'speech') return testSpeech(await resolveSpeech(), request);
+      throw new Error('Provider tidak dikenal.');
     },
     async save(section, values) {
       if (updating) throw new Error('Tunggu sampai pengaturan selesai disimpan.');
@@ -110,23 +154,37 @@ export function providerSettings(path, storage, env = process.env) {
         const kind = values?.kind;
         let next;
         if (section === 'llm' && ['env', 'cloud', 'local'].includes(kind)) {
-          if (kind === 'env') next = defaults.llm;
+          const backgroundModel = values?.backgroundModel !== undefined
+            ? field(values.backgroundModel, 200) : (current.llm.backgroundModel ?? '');
+          if (backgroundModel && !/^[\w./:-]{1,200}$/.test(backgroundModel)) {
+            throw new Error('ID model latar tidak valid. Maksimum 200 karakter.');
+          }
+          if (values?.responseLanguage !== undefined && !['auto', 'id', 'en'].includes(values.responseLanguage)) {
+            throw new Error('Pilih bahasa jawaban yang tersedia.');
+          }
+          const responseLanguage = values?.responseLanguage ?? current.llm.responseLanguage ?? 'auto';
+          if (kind === 'env') next = { ...defaults.llm, backgroundModel, responseLanguage };
           else {
             const baseUrl = field(values.baseUrl, 500);
             const model = field(values.model, 200);
             const key = kind === 'local' ? '' : field(values.key, 2_000);
             const existing = current.llm.kind === kind && current.llm.baseUrl === baseUrl && current.llm.secret;
             modelConfig({ baseUrl, model, local: kind === 'local', key: key || existing });
-            next = { kind, baseUrl, model, ...(kind === 'cloud' ? { secret: key ? await protect(key) : existing } : {}) };
+            next = {
+              kind, baseUrl, model, backgroundModel, responseLanguage,
+              ...(kind === 'cloud' ? { secret: key ? await protect(key) : existing } : {}),
+            };
           }
         } else if (section === 'speech' && ['env', 'groq', 'deepgram', 'whisper'].includes(kind)) {
-          if (kind === 'env') next = defaults.speech;
-          else if (kind === 'whisper') next = { kind, endpoint: whisperEndpoint(field(values.endpoint, 500)) };
+          const dictionary = values?.dictionary !== undefined
+            ? parseDictionary(values.dictionary) : (current.speech.dictionary ?? []);
+          if (kind === 'env') next = { ...defaults.speech, dictionary };
+          else if (kind === 'whisper') next = { kind, endpoint: whisperEndpoint(field(values.endpoint, 500)), dictionary };
           else {
             const key = field(values.key, 2_000);
             const existing = current.speech.kind === kind && current.speech.secret;
             if (!key && !existing) throw new Error('Isi API key provider transkripsi.');
-            next = { kind, secret: key ? await protect(key) : existing };
+            next = { kind, secret: key ? await protect(key) : existing, dictionary };
           }
         } else {
           throw new Error('Provider tidak dikenal.');

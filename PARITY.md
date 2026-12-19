@@ -4,7 +4,33 @@ Target fungsional: [rilis Natively 3.3.0](https://github.com/Natively-AI-assista
 
 Sela tetap menggunakan nama, aset, dan implementasinya sendiri. [Lisensi Natively 3.3.0](https://github.com/Natively-AI-assistant/natively-cluely-ai-assistant/blob/v3.3.0/LICENSE) adalah lisensi source-available untuk penggunaan terbatas, bukan lisensi open-source permisif.
 
-Konektor berbagi OAuth/CRM berada di luar lingkup sesuai permintaan. Integrasi berbagi yang sudah ada dipertahankan.
+**Pembaruan scope (arahan pengguna, 2026-12-19):** Sela mengejar paritas 1:1 penuh dengan Natively 3.3.0, termasuk fitur yang di Natively berada di paket Pro/berbayar, tanpa paywall di Sela. Batasan lama "Konektor berbagi OAuth/CRM berada di luar lingkup" dibatalkan; konektor OAuth/CRM dan MCP sekarang masuk backlog.
+
+## Status putaran in-place R1 (2026-12-19)
+
+Pola kerja: in-place R1 di worktree `Natively-REA`, base `main` @ `d29d45d`, tanpa worktree atau agent baru (arahan pengguna: "kerjakan disini saja").
+
+Sudah diimplementasikan dan diverifikasi pada putaran ini:
+
+- **Follow-up email terstruktur**: dialog `#followup-dialog` dengan nada, subjek, isi, buat ulang, salin, dan buka di aplikasi email (`src/follow-up.mjs`, `src/renderer.mjs`). Bukan lagi satu panggilan prompt biasa.
+- **Detail rapat**: rating catatan baik/perlu diperbaiki, panel "Tampilkan bukti" dengan kutipan per bagian ringkasan, bagian "Dari rapat sebelumnya" untuk item terbuka, dan auto-title untuk rapat berjudul bawaan (`src/meeting-insights.mjs`, `src/meetings.mjs`).
+- **Provider dan audio**: model latar untuk Jawab otomatis, bahasa jawaban AI, tes koneksi model/transkripsi, preset provider OpenAI-compatible, kamus istilah transkripsi, pemilih perangkat mikrofon dan tes level, serta sakelar akhiri otomatis 15 menit tanpa suara saat transkripsi aktif.
+- **Overlay dan input**: slider opacity panel, hingga empat tombol aksi kustom panel, dan dikte ke clipboard lewat pintasan global `Ctrl+Shift+D` (`src/dictation.mjs` + IPC).
+- **MCP server lokal**: server HTTP/SSE di `127.0.0.1:51277` dengan token, tools `list_meetings`, `search_meetings`, `get_meeting`, dan pengaturan di Pengaturan > Konektor (`src/mcp-server.mjs`).
+- **Panduan setelan**: dialog daftar periksa kesiapan model, transkripsi, profil, dan rapat pertama (`src/setup-guide.mjs`, `src/guide-ui.mjs`).
+- **Skills**: impor file Markdown `SKILL.md` (frontmatter name/description) menjadi mode kustom dan panggil dengan `/nama` di awal pertanyaan (`src/skill-import.mjs`, `src/modes-ui.mjs`).
+
+Selisih yang masih terbuka setelah putaran ini:
+
+- Provider native (protokol asli Gemini/Claude/Groq LLM/DeepSeek/OpenRouter/NVIDIA dan login Codex); saat ini tersedia sebagai endpoint OpenAI-compatible/preset.
+- Pengelolaan model embedding/reranker selain indeks embedding Ollama yang sudah ada.
+- Jendela Notepad terpisah yang tidak mengambil fokus.
+- Deteksi aplikasi panggilan untuk mulai rapat otomatis dan snapshot layar bersama tiap 10 detik.
+- Konektor OAuth penuh Gmail/CRM (Affinity, HubSpot, Salesforce, Attio, Pipedrive, Clearbit) dan Zapier; baru Slack webhook, Notion, Webhook JSON, dan MCP server.
+- Tautan bagikan berbasis cloud/akun dan pengiriman Gmail langsung.
+- Daftar pintasan global lengkap ala Natively (di luar panel, tangkap konteks, dan dikte clipboard).
+- Fitur stealth/penyamaran proses, mouse passthrough, dan stealth typing dipisahkan sebagai keputusan opt-in terpisah dan tidak diimplementasikan pada putaran ini.
+- Auto-updater, penandatanganan installer, dan dukungan macOS.
 
 | Area | Sudah berfungsi di Sela | Selisih yang masih terbuka |
 | --- | --- | --- |

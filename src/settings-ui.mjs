@@ -52,7 +52,12 @@ function showSettings(next) {
   values = next;
   $('llm-kind').value = next.llm.kind;
   $('llm-url').value = next.llm.baseUrl;
+  $('llm-preset').value = [...$('llm-preset').options].some(option => option.value === next.llm.baseUrl)
+    ? next.llm.baseUrl : '';
   $('llm-model').value = next.llm.model;
+  $('llm-background-model').value = next.llm.backgroundModel ?? '';
+  $('llm-language').value = next.llm.responseLanguage ?? 'auto';
+  $('speech-dictionary').value = Array.isArray(next.speech.dictionary) ? next.speech.dictionary.join('\n') : '';
   $('llm-fallback-kind').value = next.llm.fallback?.kind ?? 'none';
   $('llm-fallback-url').value = next.llm.fallback?.baseUrl ?? '';
   $('llm-fallback-model').value = next.llm.fallback?.model ?? '';
@@ -129,6 +134,31 @@ export function initSettings(onModelSaved) {
     autoSpeakerNames.checked = enabled;
     autoSpeakerNames.disabled = false;
   }).catch(showAutoSpeakerError);
+  const autoEnd = $('auto-end');
+  autoEnd.disabled = true;
+  function showAutoEndError(error) {
+    $('auto-end-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+  }
+  void api.autoEndEnabled().then(enabled => {
+    autoEnd.checked = enabled;
+    autoEnd.disabled = false;
+  }).catch(showAutoEndError);
+  autoEnd.addEventListener('change', async () => {
+    const enabled = autoEnd.checked;
+    autoEnd.disabled = true;
+    $('auto-end-error').textContent = $('auto-end-status').textContent = '';
+    try {
+      autoEnd.checked = await api.setAutoEndEnabled(enabled);
+      $('auto-end-status').textContent = enabled
+        ? 'Rapat akan berakhir otomatis setelah 15 menit tanpa suara saat transkripsi aktif.'
+        : 'Rapat tidak berakhir otomatis.';
+    } catch (error) {
+      autoEnd.checked = !enabled;
+      showAutoEndError(error);
+    } finally {
+      autoEnd.disabled = false;
+    }
+  });
   autoSpeakerNames.addEventListener('change', async () => {
     const enabled = autoSpeakerNames.checked;
     autoSpeakerNames.disabled = true;
@@ -224,6 +254,203 @@ export function initSettings(onModelSaved) {
       if (dialog.open && !$('settings-appearance').hidden && document.activeElement === document.body) overlayProtection.focus();
     }
   });
+  const overlayOpacity = $('overlay-opacity');
+  function showOverlayUiError(error) {
+    $('overlay-opacity-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+  }
+  function renderOverlayActions(actions) {
+    $('overlay-action-list').replaceChildren(...actions.map(action => {
+      const li = document.createElement('li');
+      const text = document.createElement('div');
+      const name = document.createElement('strong');
+      name.textContent = action.label;
+      const detail = document.createElement('small');
+      detail.textContent = action.prompt;
+      text.append(name, detail);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'Hapus';
+      remove.setAttribute('aria-label', `Hapus tombol ${action.label}`);
+      remove.addEventListener('click', async () => {
+        $('overlay-action-error').textContent = '';
+        try {
+          renderOverlayActions(await api.removeOverlayAction(action.id));
+          $('overlay-action-status').textContent = 'Tombol kustom dihapus.';
+        } catch (error) {
+          $('overlay-action-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+        }
+      });
+      li.append(text, remove);
+      return li;
+    }));
+  }
+  async function refreshOverlayUi() {
+    const [opacity, actions] = await Promise.all([api.overlayOpacity(), api.overlayActions()]);
+    overlayOpacity.value = opacity;
+    $('overlay-opacity-value').textContent = `${opacity}%`;
+    renderOverlayActions(actions);
+  }
+  overlayOpacity.addEventListener('input', () => {
+    $('overlay-opacity-value').textContent = `${overlayOpacity.value}%`;
+  });
+  overlayOpacity.addEventListener('change', async () => {
+    $('overlay-opacity-status').textContent = '';
+    $('overlay-opacity-error').textContent = '';
+    try {
+      const opacity = await api.setOverlayOpacity(Number(overlayOpacity.value));
+      overlayOpacity.value = opacity;
+      $('overlay-opacity-value').textContent = `${opacity}%`;
+      $('overlay-opacity-status').textContent = 'Kepekatan panel disimpan.';
+    } catch (error) {
+      showOverlayUiError(error);
+      void refreshOverlayUi().catch(showOverlayUiError);
+    }
+  });
+  $('overlay-action-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    $('overlay-action-status').textContent = '';
+    $('overlay-action-error').textContent = '';
+    try {
+      const action = await api.addOverlayAction($('overlay-action-label').value, $('overlay-action-prompt').value);
+      renderOverlayActions(await api.overlayActions());
+      $('overlay-action-label').value = '';
+      $('overlay-action-prompt').value = '';
+      $('overlay-action-status').textContent = `Tombol "${action.label}" ditambahkan.`;
+    } catch (error) {
+      $('overlay-action-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+    }
+  });
+  void refreshOverlayUi().catch(showOverlayUiError);
+  const audioInput = $('audio-input-device');
+  const audioLevel = $('audio-level');
+  const micDeviceKey = 'sela-microphone-device';
+  let audioTest;
+  async function refreshAudioInputs() {
+    const devices = await navigator.mediaDevices?.enumerateDevices?.().catch(() => []) ?? [];
+    const inputs = devices.filter(device => device.kind === 'audioinput');
+    const saved = localStorage.getItem(micDeviceKey) ?? '';
+    audioInput.replaceChildren(new Option('Default sistem', ''),
+      ...inputs.map((device, index) => new Option(device.label || `Mikrofon ${index + 1}`, device.deviceId)));
+    audioInput.value = [...audioInput.options].some(option => option.value === saved) ? saved : '';
+    $('audio-device-error').textContent = '';
+  }
+  audioInput.addEventListener('change', () => {
+    if (audioInput.value) localStorage.setItem(micDeviceKey, audioInput.value);
+    else localStorage.removeItem(micDeviceKey);
+  });
+  $('audio-device-refresh').addEventListener('click', () => { void refreshAudioInputs(); });
+  $('audio-test-mic').addEventListener('click', async () => {
+    if (audioTest) return;
+    const button = $('audio-test-mic');
+    button.disabled = true;
+    $('audio-device-error').textContent = '';
+    $('audio-device-status').textContent = 'Menguji mikrofon… bicara atau bunyikan suara.';
+    try {
+      const deviceId = audioInput.value;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: deviceId ? { deviceId: { exact: deviceId } } : true, video: false,
+      });
+      const context = new AudioContext();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 256;
+      context.createMediaStreamSource(stream).connect(analyser);
+      let peak = 0;
+      const data = new Uint8Array(analyser.fftSize);
+      const timer = setInterval(() => {
+        analyser.getByteTimeDomainData(data);
+        let sum = 0;
+        for (const value of data) sum += ((value - 128) / 128) ** 2;
+        const level = Math.min(100, Math.round(Math.sqrt(sum / data.length) * 180));
+        peak = Math.max(peak, level);
+        audioLevel.value = level;
+      }, 80);
+      audioTest = {
+        async stop() {
+          clearInterval(timer);
+          for (const track of stream.getTracks()) track.stop();
+          await context.close().catch(() => {});
+          audioLevel.value = 0;
+          $('audio-device-status').textContent = `Tes mikrofon selesai. Level tertinggi ${peak}%.`;
+        },
+      };
+      setTimeout(async () => {
+        if (!audioTest) return;
+        const current = audioTest;
+        audioTest = undefined;
+        await current.stop();
+        button.disabled = false;
+      }, 3_000);
+    } catch (error) {
+      audioTest = undefined;
+      button.disabled = false;
+      $('audio-device-status').textContent = '';
+      const message = ['NotAllowedError', 'AbortError'].includes(error.name)
+        ? 'Izin mikrofon ditolak atau dibatalkan.' : error.message;
+      $('audio-device-error').textContent = message;
+    }
+  });
+  void refreshAudioInputs();
+  const mcpEnabled = $('mcp-enabled');
+  async function refreshMcp() {
+    const state = await api.mcpStatus();
+    mcpEnabled.checked = state.enabled;
+    $('mcp-url').value = state.url;
+    $('mcp-token').value = state.token;
+    $('mcp-details').hidden = !state.token;
+    $('mcp-status').textContent = state.running
+      ? `MCP server aktif di ${state.url}.`
+      : state.enabled ? (state.error || 'MCP server belum berjalan.') : 'MCP server lokal nonaktif.';
+  }
+  function showMcpError(error) {
+    $('mcp-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+  }
+  mcpEnabled.addEventListener('change', async () => {
+    const enabled = mcpEnabled.checked;
+    mcpEnabled.disabled = true;
+    $('mcp-error').textContent = '';
+    try {
+      await api.configureMcp(enabled);
+      await refreshMcp();
+      $('mcp-status').textContent = enabled ? 'MCP server lokal aktif.' : 'MCP server lokal dimatikan.';
+    } catch (error) {
+      mcpEnabled.checked = !enabled;
+      showMcpError(error);
+    } finally {
+      mcpEnabled.disabled = false;
+    }
+  });
+  $('mcp-copy-url').addEventListener('click', async () => {
+    try { await api.copyText($('mcp-url').value); $('mcp-status').textContent = 'URL MCP disalin.'; }
+    catch (error) { showMcpError(error); }
+  });
+  $('mcp-copy-token').addEventListener('click', async () => {
+    try { await api.copyText($('mcp-token').value); $('mcp-status').textContent = 'Token MCP disalin.'; }
+    catch (error) { showMcpError(error); }
+  });
+  $('mcp-rotate').addEventListener('click', async () => {
+    $('mcp-error').textContent = '';
+    try {
+      await api.rotateMcp();
+      await refreshMcp();
+      $('mcp-status').textContent = 'Token MCP diganti. Perbarui klien yang memakai token lama.';
+    } catch (error) { showMcpError(error); }
+  });
+  void refreshMcp().catch(showMcpError);
+  async function runProviderTest(section, button) {
+    button.disabled = true;
+    const status = $(`${section}-test-status`);
+    status.textContent = 'Menguji koneksi…';
+    try {
+      const result = await api.testProvider(section);
+      status.textContent = result.message;
+    } catch (error) {
+      status.textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+    } finally {
+      button.disabled = false;
+    }
+  }
+  $('llm-test').addEventListener('click', () => { void runProviderTest('llm', $('llm-test')); });
+  $('speech-test').addEventListener('click', () => { void runProviderTest('speech', $('speech-test')); });
   async function open(section, trigger) {
     if (dialog.open) return;
     selectSection(section);
@@ -235,6 +462,9 @@ export function initSettings(onModelSaved) {
     }, { once: true });
     if (section === 'shortcuts') refreshShortcuts();
     try { showSettings(await api.providers()); } catch (error) { showError(error); }
+    if (section === 'appearance') void refreshOverlayUi().catch(showOverlayUiError);
+    if (section === 'speech') void refreshAudioInputs().catch(() => {});
+    if (section === 'connectors') void refreshMcp().catch(showMcpError);
   }
   $('open-settings').addEventListener('click', event => void open('llm', event.currentTarget));
   $('setup-audio').addEventListener('click', event => void open('speech', event.currentTarget));
@@ -243,10 +473,21 @@ export function initSettings(onModelSaved) {
     $('share-dialog').close();
     void open('connectors', $('share-notes'));
   });
-  api.onOpenSettings(() => void open('llm', $('open-settings')));
+  api.onOpenSettings(section => {
+    const allowed = ['llm', 'speech', 'modes', 'recaps', 'appearance', 'shortcuts', 'calendar', 'phone', 'connectors'];
+    void open(allowed.includes(section) ? section : 'llm', $('open-settings'));
+  });
   for (const button of navigation) button.addEventListener('click', () => {
     selectSection(button.dataset.settings);
     if (button.dataset.settings === 'shortcuts') refreshShortcuts();
+  });
+  $('llm-preset').addEventListener('change', () => {
+    const url = $('llm-preset').value;
+    if (!url) return;
+    $('llm-kind').value = 'cloud';
+    $('llm-url').value = url;
+    $('llm-key').value = '';
+    updateInputs();
   });
   $('llm-kind').addEventListener('change', () => {
     $('llm-url').value = $('llm-kind').value === values?.llm.kind ? values.llm.baseUrl
@@ -287,12 +528,16 @@ export function initSettings(onModelSaved) {
         const inputs = { kind: $(`${section}-kind`).value, key: $(`${section}-key`).value };
         if (section === 'llm') Object.assign(inputs, {
           baseUrl: $('llm-url').value, model: $('llm-model').value,
+          backgroundModel: $('llm-background-model').value, responseLanguage: $('llm-language').value,
           fallbackKind: $('llm-fallback-kind').value,
           fallbackBaseUrl: $('llm-fallback-url').value,
           fallbackModel: $('llm-fallback-model').value,
           fallbackKey: $('llm-fallback-key').value,
         });
-        else inputs.endpoint = $('speech-endpoint').value;
+        else {
+          inputs.endpoint = $('speech-endpoint').value;
+          inputs.dictionary = $('speech-dictionary').value;
+        }
         showSettings(await api.saveProvider(section, inputs));
         if (section === 'llm') onModelSaved();
         $('settings-status').textContent = 'Pengaturan tersimpan.';

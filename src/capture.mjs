@@ -1,4 +1,4 @@
-export async function startCapture({ microphone, system }, { transcribe, onError, onReady }) {
+export async function startCapture({ microphone, system, microphoneId }, { transcribe, onError, onReady }) {
   if (!microphone && !system) throw new Error('Pilih setidaknya satu sumber audio.');
   const tracks = [];
   const nodes = [];
@@ -76,7 +76,8 @@ export async function startCapture({ microphone, system }, { transcribe, onError
     if (system && !results[0].value.getAudioTracks().length) throw new Error('Sumber Sistem tidak menyediakan audio.');
     let mic;
     if (microphone) {
-      mic = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      const audio = microphoneId ? { deviceId: { exact: microphoneId } } : true;
+      mic = await navigator.mediaDevices.getUserMedia({ audio, video: false });
       tracks.push(...mic.getTracks());
     }
     const streamingSystem = await onReady();

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { providerSettings, providerModels } from '../src/provider-settings.mjs';
+import { applyDictionary } from '../src/speech.mjs';
 import { withModel } from '../src/cloud.mjs';
 
 test('a stored cloud key survives a model change but never follows a new endpoint', async () => {
@@ -106,4 +107,59 @@ test('provider models are listed from the configured endpoint and answer selecti
   assert.equal(base.model, 'one');
   assert.throws(() => withModel(base, 'bad model'), /Pilih model/);
   assert.throws(() => withModel(base, ''), /Pilih model/);
+});
+
+test('background model, response language, and speech dictionary are stored and validated', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sela-providers-extra-'));
+  const path = join(dir, 'providers.json');
+  const storage = {
+    isAsyncEncryptionAvailable: async () => true,
+    getSelectedStorageBackend: () => 'test',
+    encryptStringAsync: async value => Buffer.from(value).reverse(),
+    decryptStringAsync: async buffer => ({ result: Buffer.from(buffer).reverse().toString() }),
+  };
+  const saved = providerSettings(path, storage, {});
+  try {
+    const view = await saved.save('llm', {
+      kind: 'local', baseUrl: 'http://127.0.0.1:11434/v1', model: 'main-model',
+      backgroundModel: 'fast-model', responseLanguage: 'id',
+    });
+    assert.equal(view.llm.backgroundModel, 'fast-model');
+    assert.equal(view.llm.responseLanguage, 'id');
+    await saved.save('speech', { kind: 'groq', key: 'speech-secret', dictionary: 'Nina, Sela Apps\nprofesional' });
+    assert.deepEqual((await saved.view()).speech.dictionary, ['Nina', 'Sela Apps', 'profesional']);
+    assert.deepEqual((await saved.speech()).dictionary, ['Nina', 'Sela Apps', 'profesional']);
+    await saved.save('speech', { kind: 'groq', key: '', dictionary: '  , budi , budi,  ,' });
+    assert.deepEqual((await saved.view()).speech.dictionary, ['budi']);
+    await saved.save('speech', { kind: 'groq', key: '', dictionary: ['Budi', 'budi'] });
+    assert.deepEqual((await saved.view()).speech.dictionary, ['Budi']);
+    await assert.rejects(saved.save('speech', { kind: 'groq', key: 'k', dictionary: 'a' }), /2-60 karakter/);
+    await assert.rejects(saved.save('llm', {
+      kind: 'local', baseUrl: 'http://127.0.0.1:11434/v1', model: 'main-model', responseLanguage: 'sp',
+    }), /bahasa jawaban/);
+    await assert.rejects(saved.save('llm', {
+      kind: 'local', baseUrl: 'http://127.0.0.1:11434/v1', model: 'main-model', backgroundModel: 'bad model',
+    }), /model latar/);
+    await assert.rejects(saved.save('speech', {
+      kind: 'groq', key: 'k', dictionary: [123],
+    }), /kamus/i);
+    await assert.rejects(saved.save('speech', {
+      kind: 'groq', key: 'k', dictionary: Array.from({ length: 51 }, (_, index) => `term${index}`).join(','),
+    }), /50 istilah/);
+    const test = await saved.test('llm', async url => {
+      assert.equal(url, 'http://127.0.0.1:11434/v1/models');
+      return Response.json({ data: [{ id: 'a' }, { id: 'b' }] });
+    });
+    assert.equal(test.ok, true);
+    assert.match(test.message, /2 model/);
+    const speechTest = await saved.test('speech', async (url, options) => {
+      assert.equal(url, 'https://api.groq.com/openai/v1/models');
+      assert.equal(options?.method, 'GET');
+      return Response.json({ data: [] });
+    });
+    assert.equal(speechTest.ok, true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+  assert.equal(applyDictionary('kubernetis untuk nina', ['Nina', 'Kubernetes']), 'Kubernetes untuk Nina');
 });

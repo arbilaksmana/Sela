@@ -22,6 +22,26 @@ let displayedSources = '';
 let dictation;
 let dictationTimer;
 let transcribingDictation = false;
+let overlayUi = { opacity: 72, actions: [] };
+function applyOverlayUi(next) {
+  if (!next || typeof next !== 'object') return;
+  const opacity = Number.isInteger(next.opacity) ? Math.max(30, Math.min(100, next.opacity)) : overlayUi.opacity;
+  overlayUi = { opacity, actions: Array.isArray(next.actions) ? next.actions : [] };
+  document.documentElement.style.setProperty('--overlay-opacity', String(opacity / 100));
+  const container = $('custom-actions');
+  container.replaceChildren(...overlayUi.actions.map(action => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = action.label;
+    button.addEventListener('click', () => {
+      if (!meeting) return;
+      void perform('Menunggu jawaban…', () => ask(meeting.id, action.prompt, true, false))();
+    });
+    return button;
+  }));
+  container.hidden = !overlayUi.actions.length;
+  for (const button of container.querySelectorAll('button')) button.disabled = !meeting;
+}
 
 function resetDictate() {
   clearTimeout(dictationTimer);
@@ -135,6 +155,7 @@ function render(next, source) {
   $('live').hidden = !next;
   $('stop').hidden = !next;
   $('empty').hidden = Boolean(next);
+  for (const button of $('custom-actions').querySelectorAll('button')) button.disabled = !next;
   if (!next) {
     $('empty').textContent = 'Tidak ada rapat aktif.';
     return;
@@ -168,7 +189,7 @@ function perform(message, fn) {
     event?.preventDefault();
     if (busy) return;
     busy = true;
-    const buttons = document.querySelectorAll('#quick-actions button, #ask button[type="submit"], #dictate');
+    const buttons = document.querySelectorAll('#quick-actions button, #custom-actions button, #ask button[type="submit"], #dictate');
     for (const button of buttons) button.disabled = true;
     $('status').textContent = message;
     $('error').textContent = '';
@@ -275,7 +296,9 @@ api.onAnswerProgress((id, text) => {
   const status = $('status');
   if (status.textContent !== 'Menulis jawaban…') status.textContent = 'Menulis jawaban…';
 });
-api.onUpdate((next, source) => { receivedUpdate = true; render(next, source); });
+ api.onUpdate((next, source) => { receivedUpdate = true; render(next, source); });
+ api.onUi(state => applyOverlayUi(state));
+ void api.ui().then(applyOverlayUi).catch(() => {});
 api.onLiveSpeechError((id, text) => {
   if (meeting?.id !== id) return;
   $('error').textContent = text;

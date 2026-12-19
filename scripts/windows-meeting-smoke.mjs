@@ -80,6 +80,13 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify({ choices: [{ message: { content: '{"1":"Rina","2":"Budi"}' } }] }));
       return;
     }
+    if (parsed.tone && !question && !evidence && !conversation && !live) {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ choices: [{ message: {
+        content: '{"subject":"Tindak lanjut Peluncuran Produk","body":"Terima kasih atas waktunya."}',
+      } }] }));
+      return;
+    }
     if (live) {
       assert.deepEqual(Object.keys(evidence).sort(), ['notes', 'transcript']);
       liveRequest = evidence;
@@ -237,6 +244,8 @@ try {
     document.querySelector('#llm-settings').requestSubmit()`);
   await main.text('#settings-status', 'Pengaturan tersimpan.');
   assert.equal(await main.run("sela.providers().then(view => view.llm.fallback.model)"), 'backup-fixture');
+  await main.click('#llm-test');
+  await main.text('#llm-test-status', 'Terhubung');
   await settingsReflow('Model jawaban');
   await main.click('[data-settings="recaps"]');
   await main.run(`document.querySelector('#custom-template-title').value = 'Rapat vendor';
@@ -257,6 +266,20 @@ try {
   await main.click('#overlay-protection');
   await main.text('#overlay-protection-status', 'terlihat seperti biasa');
   assert.equal(await main.run('sela.overlayProtection()'), false);
+  await until(() => main.run("sela.overlayOpacity().then(value => document.querySelector('#overlay-opacity').value === String(value))"), 'overlay opacity loaded');
+  await main.run(`(() => {
+    const slider = document.querySelector('#overlay-opacity');
+    slider.value = '55';
+    slider.dispatchEvent(new Event('input'));
+    slider.dispatchEvent(new Event('change'));
+  })()`);
+  await main.text('#overlay-opacity-status', 'disimpan');
+  assert.equal(await main.run('sela.overlayOpacity()'), 55);
+  await main.run(`document.querySelector('#overlay-action-label').value = 'Ringkas cepat';
+    document.querySelector('#overlay-action-prompt').value = 'Ringkas dalam tiga poin.';
+    document.querySelector('#overlay-action-form').requestSubmit()`);
+  await main.text('#overlay-action-status', 'ditambahkan');
+  assert.equal(await main.run("sela.overlayActions().then(rows => rows.length === 1 && rows[0].label === 'Ringkas cepat')"), true);
   await settingsReflow('Tampilan');
   await main.click('[data-settings="recaps"]');
   await main.run(`document.querySelector('#history-index-endpoint').value = 'http://127.0.0.1:${server.address().port}';
@@ -326,6 +349,11 @@ try {
   }
   await main.call('Emulation.clearDeviceMetricsOverride');
   await main.run("document.querySelector('#profile .settings-header button').click()");
+  await main.click('#open-guide');
+  await until(() => main.run("document.querySelector('#guide-dialog').open && document.querySelectorAll('#guide-list li').length === 4"), 'guide dialog opens with checklist');
+  assert.match(await main.run("document.querySelector('#guide-list').textContent"), /Model jawaban/);
+  await main.click('#guide-dialog .settings-header button');
+  await until(() => main.run("!document.querySelector('#guide-dialog').open"), 'guide dialog closes');
   await main.run("document.querySelector('#title').value = 'Peluncuran Produk'; document.querySelector('#create').requestSubmit()");
   await main.text('#meeting-title', 'Peluncuran Produk');
   await until(() => main.run("!document.querySelector('#end').disabled"), 'meeting controls ready');
@@ -335,6 +363,8 @@ try {
   await until(() => main.run("[...document.querySelector('#folder-options').options].some(option => option.value === 'Peluncuran')"), 'folder saved and offered');
   const overlay = await connect(port, 'overlay.html');
   await overlay.text('#title', 'Peluncuran Produk');
+  await overlay.text('#custom-actions', 'Ringkas cepat');
+  assert.equal(await overlay.run("getComputedStyle(document.documentElement).getPropertyValue('--overlay-opacity').trim()"), '0.55');
   await main.click('#model-refresh');
   await main.text('#status', 'Model siap dipilih');
   await until(() => main.run("[...document.querySelector('#model').options].some(option => option.value === 'fixture-alt')"), 'provider model list ready');
@@ -460,6 +490,22 @@ try {
   assert.match(recapRequest.transcript, /Pembicara 1 - Rina/);
   releaseRecap();
   await main.text('#recap-body', 'Jumat');
+  await until(() => main.run("!document.querySelector('#toggle-evidence').hidden"), 'recap tools visible');
+  await main.click('#rate-good');
+  await until(() => main.run("document.querySelector('#rate-good').getAttribute('aria-pressed') === 'true'"), 'recap rating saved');
+  assert.equal(await main.run('sela.get(window.smokeMeetingId).then(meeting => meeting.rating)'), 'good');
+  await main.click('#toggle-evidence');
+  await main.text('#recap-evidence-list', 'Cedar');
+  assert.equal(await main.run("document.querySelector('#recap-evidence').hidden"), false);
+  await main.click('#toggle-evidence');
+  assert.equal(await main.run("document.querySelector('#recap-evidence').hidden"), true);
+  await until(() => main.run("!document.querySelector('#follow-up').disabled"), 'follow-up ready');
+  await main.click('#follow-up');
+  await until(() => main.run("document.querySelector('#followup-subject').value === 'Tindak lanjut Peluncuran Produk'"), 'follow-up subject ready');
+  assert.equal(await main.run("document.querySelector('#followup-body').value.includes('Terima kasih')"), true);
+  assert.equal(await main.run("document.querySelector('#followup-dialog').open"), true);
+  await main.click('#followup-dialog .settings-header button');
+  await until(() => main.run("!document.querySelector('#followup-dialog').open"), 'follow-up dialog closed');
   await main.click('#new');
   await until(() => main.run("!document.querySelector('#history').hidden && !document.querySelector('#open-history-chat').disabled"), 'history ready');
   await until(() => main.run("[...document.querySelector('#folder-filter').options].some(option => option.textContent === 'Peluncuran')"), 'folder filter loaded');

@@ -110,3 +110,16 @@ test('a buffered answer delta appears while the upstream stream is still paused'
     assert.equal(await answer, 'Rilis Jumat');
   }
 });
+
+test('response language directive follows the configured language', async () => {
+  const systems = [];
+  for (const language of ['id', 'en', undefined]) {
+    await askMeeting({ ...request, responseLanguage: language }, async (_url, options) => {
+      systems.push(JSON.parse(options.body).messages[0].content);
+      return Response.json({ choices: [{ message: { content: 'OK' } }] });
+    });
+  }
+  assert.match(systems[0], /Jawab dalam bahasa Indonesia\./);
+  assert.match(systems[1], /Answer in English\./);
+  assert.doesNotMatch(systems[2], /Jawab dalam bahasa Indonesia|Answer in English/);
+});

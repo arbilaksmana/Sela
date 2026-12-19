@@ -34,6 +34,9 @@ import { numberSpeakers } from './speaker-labels.mjs';
 import { applySpeakerNames, suggestSpeakerNames } from './speaker-naming.mjs';
 import { screenOcr } from './screen-ocr.mjs';
 import { defaultShortcuts, meetingShortcuts } from './shortcuts.mjs';
+import { followUpDraft, mailtoUrl } from './follow-up.mjs';
+import { mcpServer } from './mcp-server.mjs';
+import { resolveSlashMode } from './skill-import.mjs';
 
 const page = new URL('./index.html', import.meta.url);
 const overlayPage = new URL('./overlay.html', import.meta.url);
@@ -68,6 +71,8 @@ async function openApp() {
   const screenCapture = screenContext(options => desktopCapturer.getSources(options));
   const ocr = screenOcr();
   const connector = noteConnectors(join(directory, 'notes-connector.json'), safeStorage);
+  const mcp = mcpServer({ meetings, path: join(directory, 'mcp.json') });
+  void mcp.start().catch(error => console.error('MCP server tidak dapat dimulai:', error.message));
   const companion = createBrowserCompanion({
     active: meetings.active,
     attach(id, value) {
@@ -88,11 +93,22 @@ async function openApp() {
   let lastAuto;
   let audioQuestion;
   let liveRecaps;
+  let lastActivity = Date.now();
+  const autoEndTimer = setInterval(() => {
+    const active = meetings.active();
+    if (!active || !liveAudio || !meetings.autoEndEnabled()) return;
+    if (Date.now() - lastActivity < 15 * 60_000) return;
+    void endMeeting(active.id).catch(error => console.error('Akhiri rapat otomatis gagal:', error.message));
+  }, 60_000);
+  autoEndTimer.unref?.();
   app.once('will-quit', () => {
     liveRecaps?.clear();
+    clearInterval(autoEndTimer);
     shortcuts.deactivate();
+    globalShortcut.unregister('CommandOrControl+Shift+D');
     void mirror.stop();
     void companion.stop();
+    void mcp.stop();
     google.close();
     outlook.close();
     ocr.cancel();
@@ -220,6 +236,7 @@ async function openApp() {
   handle('get', meetings.get);
   function start(title, event, notepad) {
     const id = meetings.start(title, event, notepad);
+    lastActivity = Date.now();
     shortcuts.activate();
     return id;
   }
@@ -303,6 +320,7 @@ async function openApp() {
     return start(event.title, event);
   });
   handle('save', (id, notes, transcript) => {
+    lastActivity = Date.now();
     meetings.save(id, notes, liveAudio?.id === id ? meetings.get(id).transcript : transcript);
     embeddings.start();
     publishOverlay();
@@ -317,6 +335,8 @@ async function openApp() {
   handle('web-search-enable', meetings.setWebSearchEnabled);
   handle('auto-speaker-setting', meetings.autoSpeakerNamesEnabled);
   handle('auto-speaker-enable', meetings.setAutoSpeakerNamesEnabled);
+  handle('auto-end-setting', meetings.autoEndEnabled);
+  handle('auto-end-enable', meetings.setAutoEndEnabled);
   handle('calendar-reminders-setting', meetings.calendarRemindersEnabled);
   handle('calendar-reminders-enable', async enabled => {
     const value = meetings.setCalendarRemindersEnabled(enabled);
@@ -358,9 +378,51 @@ async function openApp() {
     processRecaps();
     return recap;
   });
-  handle('end', async id => {
+  handle('recap-rate', (id, rating) => meetings.rateRecap(id, rating));
+  handle('recap-evidence', meetings.recapEvidence);
+  handle('follow-up-draft', async (id, tone) => {
+    const meeting = meetings.get(id);
+    const config = await providers.llm();
+    return followUpDraft(meeting, config, tone, AbortSignal.timeout(60_000));
+  });
+  handle('copy-text', text => {
+    if (typeof text !== 'string' || text.length > 50_000) throw new Error('Teks tidak valid untuk disalin.');
+    clipboard.writeText(text);
+    return true;
+  });
+  handle('open-mailto', (draft, to) => {
+    const url = mailtoUrl(draft, to);
+    if (url.length > 8_000) throw new Error('Draf email terlalu panjang untuk dibuka di aplikasi email.');
+    return shell.openExternal(url);
+  });
+  function publishOverlayUi() {
+    if (overlay && !overlay.isDestroyed() && overlay.webContents.mainFrame?.url === overlayPage.href) {
+      overlay.webContents.send('sela:overlay-ui-update', {
+        opacity: meetings.overlayOpacity(), actions: meetings.overlayActions(),
+      });
+    }
+  }
+  handle('overlay-opacity', meetings.overlayOpacity);
+  handle('overlay-opacity-set', value => {
+    const opacity = meetings.setOverlayOpacity(value);
+    publishOverlayUi();
+    return opacity;
+  });
+  handle('overlay-actions', meetings.overlayActions);
+  handle('overlay-action-add', (label, prompt) => {
+    const action = meetings.addOverlayAction(label, prompt);
+    publishOverlayUi();
+    return action;
+  });
+  handle('overlay-action-remove', id => {
+    const actions = meetings.removeOverlayAction(id);
+    publishOverlayUi();
+    return actions;
+  });
+  async function endMeeting(id) {
     if (liveAudio?.id === id) await stopLive(id, false).catch(() => {});
     meetings.end(id);
+    lastActivity = Date.now();
     liveRecaps?.clear();
     liveRecaps?.forget(id);
     if (lastAuto?.id === id) lastAuto = undefined;
@@ -375,7 +437,8 @@ async function openApp() {
     }
     processRecaps();
     embeddings.start();
-  });
+  }
+  handle('end', endMeeting);
   async function autoNameSpeakers(id) {
     const meeting = meetings.get(id);
     const transcript = meeting.transcript;
@@ -407,6 +470,7 @@ async function openApp() {
     }
   }
   function publishTranscript(id, source, line) {
+    lastActivity = Date.now();
     if (source === 'Sistem') {
       audioQuestion = rememberAudioQuestion(audioQuestion, id, line, source);
     }
@@ -426,6 +490,7 @@ async function openApp() {
     });
   });
   handle('speech-start', async (id, separate, system) => {
+    lastActivity = Date.now();
     if (typeof separate !== 'boolean' || typeof system !== 'boolean' || (separate && !system) ||
         !meetings.isActive(id) || liveAudio) throw new Error('Transkripsi hanya tersedia untuk satu rapat aktif.');
     const audio = liveAudio = { id };
@@ -509,6 +574,9 @@ async function openApp() {
   handle('connector-save', connector.save);
   handle('connector-clear', connector.clear);
   handle('connector-send', (id, destination, includeTranscript, includeRecap) => connector.send(meetings.get(id), destination, includeTranscript, includeRecap));
+  handle('mcp-status', () => mcp.view());
+  handle('mcp-configure', enabled => mcp.configure(enabled));
+  handle('mcp-rotate', () => mcp.rotate());
   handle('profile-enable', profile.enable);
   handle('profile-resume', (name, bytes) =>
     importDocument(name, bytes, text => profile.save('resume', name, text)));
@@ -557,6 +625,28 @@ async function openApp() {
     return [...new Set([config.model, ...listed])].slice(0, 100);
   };
   handle('providers', providers.view);
+  handle('test-provider', section => providers.test(section));
+  handle('guide-status', async () => {
+    let llm = false;
+    try { await providers.llm(); llm = true; } catch { llm = false; }
+    let speech = false;
+    let speechProvider = '';
+    try {
+      const config = await providers.speech();
+      speech = true;
+      speechProvider = config.provider ?? '';
+    } catch { speech = false; }
+    const profileView = profile.view();
+    return {
+      llm, speech, speechProvider,
+      profile: profileView.sources.length > 0,
+      profileEnabled: profileView.enabled,
+      meetings: meetings.list('').filter(row => row.ended_at).length,
+    };
+  });
+  handle('open-settings', section => {
+    if (!win.isDestroyed()) win.webContents.send('sela:open-settings', typeof section === 'string' ? section : 'llm');
+  });
   handle('save-provider', async (section, values) => {
     const result = await providers.save(section, values);
     if (section === 'llm' && overlay?.webContents.mainFrame?.url === overlayPage.href) {
@@ -658,11 +748,16 @@ async function openApp() {
   }
   async function answer(id, question, model, length, mode, useHistory, onPartial, manual = false, smart = false) {
     const meeting = meetings.get(id);
+    const slash = resolveSlashMode(question, modes.list(), mode);
+    question = slash.question;
+    mode = slash.mode;
     const modeContext = modes.context(mode, question);
     const history = useHistory === true ? meetings.sources(id, question) : [];
     const references = meetings.referenceText(id, question);
     const searching = liveWebSearch(question);
+    const providerView = await providers.view();
     const config = withModel(await providers.llm(), model);
+    const responseLanguage = providerView.llm.responseLanguage;
     const profileContext = profile.meetingContext(question);
     let capture = manual ? browserCapture.take(id) : undefined;
     let coding;
@@ -677,7 +772,7 @@ async function openApp() {
       const sources = collectAnswerSources({ references, modeContext, history, webSearch, profileContext, context });
       const answer = await askMeeting({
         meeting, question, config, length, mode, modeContext, history, references, profile: profileContext,
-        browser: context?.images ? undefined : context, images: context?.images, webSearch, onPartial,
+        browser: context?.images ? undefined : context, images: context?.images, webSearch, onPartial, responseLanguage,
       });
       meetings.addAnswer(id, question, answer, model, sources);
       capture?.settle(true);
@@ -743,6 +838,7 @@ async function openApp() {
   if (meetings.active()) shortcuts.activate();
   handle('overlay-open', () => openOverlay(true));
   handle('overlay-state', meetings.active, 'overlay');
+  handle('overlay-ui', () => ({ opacity: meetings.overlayOpacity(), actions: meetings.overlayActions() }), 'overlay');
   handle('overlay-size', (height, collapsed) => {
     if (!Number.isSafeInteger(height)) return;
     const bounds = overlay.getBounds();
@@ -764,7 +860,7 @@ async function openApp() {
   }, 'overlay');
   handle('overlay-model-settings', () => {
     showWorkspace();
-    win.webContents.send('sela:open-settings');
+    win.webContents.send('sela:open-settings', 'llm');
   }, 'overlay');
   function openScreenWorkspace() {
     const id = meetings.active()?.id;
@@ -795,13 +891,15 @@ async function openApp() {
     win.webContents.send('sela:overlay-end-request', id);
   }, 'overlay');
   handle('overlay-models', models, 'overlay');
-  handle('overlay-dictate', async pcm => {
+  async function transcribeDictation(pcm) {
     if (!(pcm instanceof ArrayBuffer) || pcm.byteLength < 2 || pcm.byteLength % 2 || pcm.byteLength > 16_000 * 2 * 15) {
       throw new Error('Rekaman dikte tidak valid. Maksimum 15 detik.');
     }
     const config = await providers.speech();
     return transcribeChunk(pcm, config);
-  }, 'overlay');
+  }
+  handle('dictate', transcribeDictation);
+  handle('overlay-dictate', transcribeDictation, 'overlay');
   async function overlayAnswer(id, question, model, length, mode, manual, smart) {
     if (!meetings.isActive(id)) throw new Error('Rapat sudah tidak aktif.');
     const panel = overlay;
@@ -822,7 +920,10 @@ async function openApp() {
     const stillCurrent = () => current() && isCurrentAudioQuestion(audioQuestion, id, question);
     lastAuto = { id, question };
     try {
-      const config = withModel(await providers.llm(), model);
+      const providerView = await providers.view();
+      const background = providerView.llm.backgroundModel?.trim();
+      const config = withModel(await providers.llm(), background || model);
+      const responseLanguage = providerView.llm.responseLanguage;
       if (!stillCurrent()) return null;
       const references = meetings.referenceText(id, question);
       const modeContext = modes.context(mode, question);
@@ -832,7 +933,7 @@ async function openApp() {
       const meeting = meetings.get(id);
       const text = await autoReply({
         config, question, length, mode, modeContext, transcript: meeting.transcript, signal,
-        references, notes: meeting.notes, profile: profileContext, webSearch: search,
+        references, notes: meeting.notes, profile: profileContext, webSearch: search, responseLanguage,
         onPartial: partial => {
           if (stillCurrent()) panel.webContents.send('sela:overlay-answer-progress', id, partial);
         },
@@ -868,6 +969,9 @@ async function openApp() {
   });
   win.once('ready-to-show', () => win.show());
   await win.loadURL(page.href);
+  if (!globalShortcut.register('CommandOrControl+Shift+D', () => {
+    if (!win.isDestroyed()) win.webContents.send('sela:dictate-toggle');
+  })) console.warn('Pintasan dikte Ctrl+Shift+D tidak tersedia.');
   processRecaps();
   embeddings.start();
 }

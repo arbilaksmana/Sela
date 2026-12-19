@@ -1,3 +1,5 @@
+import { parseSkillMarkdown } from './skill-import.mjs';
+
 const $ = id => document.getElementById(id);
 const api = window.sela;
 let mode;
@@ -72,7 +74,7 @@ $('custom-mode-remove').addEventListener('click', () => {
   if (!mode || !confirm(`Hapus mode "${mode.name}" dan referensinya?`)) return;
   void run(async () => { await api.removeMode(mode.id); await refresh('general'); }, 'Mode dihapus.');
 });
-$('mode-references').addEventListener('submit', event => {
+ $('mode-references').addEventListener('submit', event => {
   event.preventDefault();
   if (!mode || busy) return;
   const file = $('mode-reference').files[0];
@@ -82,5 +84,19 @@ $('mode-references').addEventListener('submit', event => {
     render(await api.attachModeFile(mode.id, file.name, await file.arrayBuffer()), false);
     $('mode-reference').value = '';
   }, 'File ditambahkan.');
+});
+$('skill-import').addEventListener('submit', event => {
+  event.preventDefault();
+  if (busy) return;
+  const file = $('skill-file').files[0];
+  if (!file) return;
+  void run(async () => {
+    if (file.size > 100_000) throw new Error('File skill terlalu besar. Maksimum 100 KB.');
+    const skill = parseSkillMarkdown(await file.text(), file.name);
+    const saved = await api.saveMode('', skill.name, skill.prompt);
+    await refresh(saved.id);
+    $('skill-file').value = '';
+    $('skill-status').textContent = `Skill "${skill.name}" ditambahkan. Panggil dengan /${skill.name.toLowerCase().replace(/\s+/g, '-')} di awal pertanyaan.`;
+  }, '');
 });
 void run(() => refresh('general'));

@@ -12,6 +12,7 @@
   <script type="module" src="./browser-settings.mjs"></script>
   <script type="module" src="./modes-ui.mjs"></script>
   <script type="module" src="./recap-templates-ui.mjs"></script>
+  <script type="module" src="./guide-ui.mjs"></script>
 </head>
 <body>
   <header class="topbar">
@@ -24,6 +25,9 @@
       </div>
     </form>
     <div class="topbar-actions">
+      <button id="open-guide" class="icon-button toolbar-button" type="button" aria-label="Buka panduan" title="Panduan">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-.8.5-1.5 1-1.5 2.2m0 2.3h.01"/></svg>
+      </button>
       <button id="open-profile" class="icon-button toolbar-button" type="button" aria-label="Buka Profile Intelligence" title="Profile Intelligence">
         <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.2"/><path d="M5 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg>
       </button>
@@ -102,6 +106,8 @@
           <legend>Transkripsi langsung</legend>
           <label class="check"><input id="microphone" type="checkbox" checked> Mikrofon</label>
           <label class="check"><input id="system" type="checkbox"> Audio sistem</label>
+          <label for="microphone-device">Perangkat mikrofon</label>
+          <select id="microphone-device"><option value="">Default sistem</option></select>
           <label class="check"><input id="separate-speakers" type="checkbox" disabled> Bedakan pembicara audio sistem (Deepgram)</label>
           <p>Minta izin peserta sebelum memulai. Audio diproses oleh penyedia transkripsi pilihan Anda. Sela menyimpan teks transkrip.</p>
           <button id="capture-toggle" type="button">Mulai transkripsi</button>
@@ -119,6 +125,24 @@
           <p id="recap-state" role="status" tabindex="-1"></p>
           <p id="recap-error" role="alert"></p>
           <div id="recap-body" class="formatted-answer" hidden></div>
+          <div class="recap-actions">
+            <button id="toggle-evidence" type="button" aria-expanded="false" aria-controls="recap-evidence" hidden>Tampilkan bukti</button>
+            <div class="rating" role="group" aria-label="Nilai rangkuman" hidden>
+              <button id="rate-good" type="button" aria-pressed="false">Catatan baik</button>
+              <button id="rate-bad" type="button" aria-pressed="false">Perlu diperbaiki</button>
+            </div>
+          </div>
+          <div id="recap-evidence" class="evidence-panel" hidden>
+            <h3>Bukti dari rapat</h3>
+            <ul id="recap-evidence-list" aria-label="Kutipan bukti ringkasan"></ul>
+          </div>
+        </section>
+        <section id="carry-over" aria-labelledby="carry-over-title" hidden>
+          <div class="recap-header">
+            <h2 id="carry-over-title">Dari rapat sebelumnya</h2>
+          </div>
+          <p id="carry-over-source" class="field-hint"></p>
+          <ul id="carry-over-list"></ul>
         </section>
         <section class="assistant" aria-labelledby="assistant-title">
           <h2 id="assistant-title">Tanya asisten</h2>
@@ -208,6 +232,35 @@
       <button class="primary">Pilih lokasi simpan</button>
     </form>
   </dialog>
+  <dialog id="followup-dialog" class="settings" aria-labelledby="followup-title">
+    <div class="settings-header">
+      <h2 id="followup-title">Draf email tindak lanjut</h2>
+      <form method="dialog"><button class="icon-button" aria-label="Tutup draf email" title="Tutup draf email">×</button></form>
+    </div>
+    <div class="settings-content">
+      <p id="followup-hint" class="field-hint">Draf dibuat dari catatan, transkrip, dan rangkuman memakai model pilihan Anda.</p>
+      <label for="followup-tone">Nada</label>
+      <select id="followup-tone">
+        <option value="profesional">Profesional</option>
+        <option value="ramah">Ramah</option>
+        <option value="formal">Formal</option>
+        <option value="singkat">Singkat</option>
+      </select>
+      <label for="followup-to">Kepada (opsional)</label>
+      <input id="followup-to" type="email" maxlength="200" autocomplete="off">
+      <label for="followup-subject">Subjek</label>
+      <input id="followup-subject" maxlength="200">
+      <label for="followup-body">Isi</label>
+      <textarea id="followup-body" rows="10" maxlength="12000"></textarea>
+      <div class="actions">
+        <button id="followup-generate" type="button">Buat ulang</button>
+        <button id="followup-copy" type="button" class="primary">Salin email</button>
+        <button id="followup-mailto" type="button">Buka di aplikasi email</button>
+      </div>
+      <p id="followup-status" role="status"></p>
+      <p id="followup-error" role="alert"></p>
+    </div>
+  </dialog>
   <dialog id="history-chat" class="settings" aria-labelledby="history-chat-title">
     <div class="settings-header">
       <h2 id="history-chat-title">Tanya riwayat rapat</h2>
@@ -226,6 +279,19 @@
       </form>
       <p id="history-chat-status" role="status"></p>
       <p id="history-chat-error" role="alert"></p>
+    </div>
+  </dialog>
+  <dialog id="guide-dialog" class="settings" aria-labelledby="guide-title">
+    <div class="settings-header">
+      <h2 id="guide-title">Panduan setelan</h2>
+      <form method="dialog"><button type="submit" class="icon-button" aria-label="Tutup panduan" title="Tutup panduan">×</button></form>
+    </div>
+    <div class="settings-content">
+      <p>Periksa kesiapan Sela di perangkat ini sebelum memulai rapat.</p>
+      <ul id="guide-list" aria-label="Daftar periksa kesiapan"></ul>
+      <div class="actions"><button id="guide-refresh" type="button">Periksa ulang</button></div>
+      <p id="guide-status" role="status"></p>
+      <p id="guide-error" role="alert"></p>
     </div>
   </dialog>
   <dialog id="settings" class="settings" aria-labelledby="settings-title">
@@ -257,6 +323,16 @@
               <option value="local">Ollama lokal</option>
             </select>
             <div id="llm-fields" hidden>
+              <label for="llm-preset">Preset provider</label>
+              <select id="llm-preset">
+                <option value="">Pilih preset (opsional)</option>
+                <option value="https://api.openai.com/v1">OpenAI</option>
+                <option value="https://api.groq.com/openai/v1">Groq</option>
+                <option value="https://api.deepseek.com/v1">DeepSeek</option>
+                <option value="https://openrouter.ai/api/v1">OpenRouter</option>
+                <option value="https://generativelanguage.googleapis.com/v1beta/openai/">Gemini (OpenAI-compatible)</option>
+                <option value="https://integrate.api.nvidia.com/v1">NVIDIA NIM</option>
+              </select>
               <label for="llm-url">URL dasar</label>
               <input id="llm-url" type="url" maxlength="500" placeholder="https://api.openai.com/v1" spellcheck="false">
               <label for="llm-model">ID model</label>
@@ -286,7 +362,20 @@
               </div>
             </div>
             <p class="field-hint">Dipakai hanya jika model utama gagal sebelum jawaban mulai dikirim.</p>
-            <button class="primary">Simpan model</button>
+            <label for="llm-background-model">Model latar (Jawab otomatis)</label>
+            <input id="llm-background-model" maxlength="200" spellcheck="false" aria-describedby="llm-background-hint">
+            <p class="field-hint" id="llm-background-hint">Opsional. Dipakai untuk Jawab otomatis dan keputusan cepat; kosongkan untuk memakai model utama.</p>
+            <label for="llm-language">Bahasa jawaban AI</label>
+            <select id="llm-language">
+              <option value="auto">Ikuti pertanyaan</option>
+              <option value="id">Indonesia</option>
+              <option value="en">English</option>
+            </select>
+            <div class="actions">
+              <button class="primary">Simpan model</button>
+              <button id="llm-test" type="button">Tes koneksi model</button>
+            </div>
+            <p id="llm-test-status" role="status"></p>
           </form>
           <h4>Pencarian web real-time</h4>
           <label class="check"><input id="web-search" type="checkbox" aria-describedby="web-search-hint"> Cari web saat menjawab dan Jawab otomatis</label>
@@ -315,8 +404,25 @@
               <input id="speech-key" type="password" maxlength="2000" autocomplete="off" aria-describedby="speech-key-hint">
               <p class="field-hint" id="speech-key-hint"></p>
             </div>
-            <button class="primary">Simpan transkripsi</button>
+            <label for="speech-dictionary">Kamus istilah (opsional)</label>
+            <textarea id="speech-dictionary" rows="2" maxlength="2000" placeholder="Nama orang, produk, istilah teknis. Pisahkan dengan koma atau baris baru." aria-describedby="speech-dictionary-hint"></textarea>
+            <p class="field-hint" id="speech-dictionary-hint">Sela menyesuaikan ejaan istilah yang dikenali dari transkripsi dan memberi ejaan yang Anda tulis. Maksimum 50 istilah.</p>
+            <div class="actions">
+              <button class="primary">Simpan transkripsi</button>
+              <button id="speech-test" type="button">Tes koneksi transkripsi</button>
+            </div>
+            <p id="speech-test-status" role="status"></p>
           </form>
+          <h4>Perangkat audio</h4>
+          <label for="audio-input-device">Mikrofon</label>
+          <select id="audio-input-device"><option value="">Default sistem</option></select>
+          <div class="actions">
+            <button id="audio-device-refresh" type="button">Muat ulang perangkat</button>
+            <button id="audio-test-mic" type="button">Tes mikrofon</button>
+          </div>
+          <progress id="audio-level" max="100" value="0" aria-label="Level mikrofon"></progress>
+          <p id="audio-device-status" role="status"></p>
+          <p id="audio-device-error" role="alert"></p>
           <label class="check"><input id="auto-speaker-names" type="checkbox" aria-describedby="auto-speaker-names-hint"> Sarankan nama pembicara otomatis setelah transkripsi berhenti</label>
           <p class="field-hint" id="auto-speaker-names-hint">Setelah transkripsi dihentikan, Sela mengirim cuplikan transkrip berlabel pembicara ke model pilihan dan mengisi nama yang didukung perkenalan atau konteks. Periksa hasilnya sebelum menyimpan. Memerlukan pemisahan pembicara Deepgram.</p>
           <p id="auto-speaker-names-status" role="status"></p>
@@ -342,6 +448,14 @@
             <div class="row"><input id="mode-reference" type="file" accept=".txt,.md,.pdf,.docx" required><button>Tambahkan file</button></div>
           </form>
           <ul id="mode-file-list" aria-label="File untuk mode ini"></ul>
+          <h4>Impor skill</h4>
+          <p class="field-hint">File Markdown dengan frontmatter name/description (atau nama file) menjadi mode kustom. Panggil dengan mengetik /nama di awal pertanyaan.</p>
+          <form id="skill-import">
+            <label for="skill-file">File skill (.md)</label>
+            <div class="row"><input id="skill-file" type="file" accept=".md,text/markdown" required><button>Tambah skill</button></div>
+          </form>
+          <p id="skill-status" role="status"></p>
+          <p id="skill-error" role="alert"></p>
           <p id="mode-status" role="status"></p>
           <p id="mode-error" role="alert"></p>
         </section>
@@ -397,6 +511,24 @@
           <p class="field-hint" id="overlay-protection-hint">Panel tetap terlihat di layar Anda, tetapi tidak ikut terekam saat Anda membagikan layar di Windows 10 versi 2004 ke atas. Aplikasi atau driver lama mungkin mengabaikannya.</p>
           <p id="overlay-protection-status" role="status"></p>
           <p id="overlay-protection-error" role="alert"></p>
+          <h4>Panel mengambang</h4>
+          <label for="overlay-opacity">Kepekatan panel <output id="overlay-opacity-value">72%</output></label>
+          <input id="overlay-opacity" type="range" min="30" max="100" step="1" value="72" aria-describedby="overlay-opacity-hint">
+          <p class="field-hint" id="overlay-opacity-hint">Nilai lebih rendah membuat panel lebih transparan di atas aplikasi rapat.</p>
+          <p id="overlay-opacity-status" role="status"></p>
+          <p id="overlay-opacity-error" role="alert"></p>
+          <h4>Tombol aksi kustom panel</h4>
+          <p class="field-hint">Hingga empat tombol tambahan di panel mengambang. Setiap tombol mengirim instruksi yang Anda tulis ke model pilihan.</p>
+          <form id="overlay-action-form">
+            <label for="overlay-action-label">Nama tombol</label>
+            <input id="overlay-action-label" maxlength="30" required>
+            <label for="overlay-action-prompt">Instruksi</label>
+            <textarea id="overlay-action-prompt" rows="2" maxlength="2000" required></textarea>
+            <button class="primary" type="submit" id="overlay-action-save">Tambah tombol</button>
+          </form>
+          <ul id="overlay-action-list" aria-label="Tombol aksi kustom"></ul>
+          <p id="overlay-action-status" role="status"></p>
+          <p id="overlay-action-error" role="alert"></p>
         </section>
         <section id="settings-shortcuts" aria-labelledby="settings-shortcuts-title" hidden>
           <h3 id="settings-shortcuts-title">Pintasan panel</h3>
@@ -437,6 +569,10 @@
           <p class="field-hint" id="calendar-reminders-hint">Notifikasi desktop muncul selama Sela berjalan. Acara sepanjang hari tidak diingatkan.</p>
           <p id="calendar-reminders-status" role="status"></p>
           <p id="calendar-reminders-error" role="alert"></p>
+          <label class="check"><input id="auto-end" type="checkbox" aria-describedby="auto-end-hint"> Akhiri rapat otomatis setelah 15 menit tanpa suara</label>
+          <p class="field-hint" id="auto-end-hint">Berlaku saat transkripsi aktif. Rapat berakhir dan rangkuman diproses seperti biasa.</p>
+          <p id="auto-end-status" role="status"></p>
+          <p id="auto-end-error" role="alert"></p>
           <div class="integration-row">
             <div><h4>Google Calendar</h4><p id="google-calendar-state" class="field-hint"></p></div>
             <div class="actions">
@@ -552,6 +688,19 @@
           </form>
           <p id="connector-status" role="status"></p>
           <p id="connector-error" role="alert"></p>
+          <h4>MCP server lokal</h4>
+          <p class="field-hint">Claude, Cursor, atau Codex di komputer ini dapat membaca dan mencari rapat selesai lewat server lokal. Tidak ada data yang dikirim ke luar komputer.</p>
+          <label class="check"><input id="mcp-enabled" type="checkbox" role="switch" aria-describedby="mcp-hint"> Aktifkan MCP server lokal</label>
+          <p class="field-hint" id="mcp-hint">Server hanya mendengarkan di 127.0.0.1 dan memerlukan token di bawah.</p>
+          <div id="mcp-details" hidden>
+            <label for="mcp-url">URL MCP</label>
+            <div class="row"><input id="mcp-url" readonly><button id="mcp-copy-url" type="button">Salin URL</button></div>
+            <label for="mcp-token">Token</label>
+            <div class="row"><input id="mcp-token" readonly><button id="mcp-copy-token" type="button">Salin token</button></div>
+            <div class="actions"><button id="mcp-rotate" type="button">Ganti token</button></div>
+          </div>
+          <p id="mcp-status" role="status"></p>
+          <p id="mcp-error" role="alert"></p>
         </section>
         <p id="settings-status" role="status"></p>
         <p id="settings-error" role="alert"></p>

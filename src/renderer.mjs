@@ -11,6 +11,7 @@ import { openShare } from './connectors-ui.mjs';
 import { initHistoryChat } from './history-chat-ui.mjs';
 import { initSpeakers } from './speakers-ui.mjs';
 import { defaultRecapTemplate, getRecapTemplate, recapTemplateGroups } from './recap-templates.mjs';
+import { startDictation } from './dictation.mjs';
 
 const api = window.sela;
 const $ = id => document.getElementById(id);
@@ -28,6 +29,13 @@ let captureFailure;
 let liveSpeechId;
 let pendingEnd;
 let renderedRecap;
+let evidenceOpen = false;
+let evidenceFor;
+let followUpBusy = false;
+let dictateSession;
+let dictateTimer;
+let clipboardDictating = false;
+let transcribingClipboard = false;
 const refreshSpeakers = initSpeakers(() => current, async () => {
   await save();
   status('Nama pembicara disimpan.');
@@ -86,7 +94,7 @@ function syncControls() {
     button.disabled = running || (asks && Boolean(answering)) || Boolean(capture && !asks && !captureActions.has(button.id));
     if (button.id === 'generate-recap' && current?.recap?.state === 'pending') button.disabled = true;
   }
-  for (const id of ['microphone', 'system']) $(id).disabled = running || Boolean(capture);
+  for (const id of ['microphone', 'system', 'microphone-device']) $(id).disabled = running || Boolean(capture);
   $('separate-speakers').disabled = running || Boolean(capture) || !$('system').checked;
   $('transcript').readOnly = Boolean(capture);
   templateSelect.disabled = running || current?.recap?.state === 'pending';
@@ -177,6 +185,36 @@ async function save() {
   }
 }
 
+function renderRating() {
+  const good = current?.rating === 'good';
+  const bad = current?.rating === 'bad';
+  $('rate-good').setAttribute('aria-pressed', String(good));
+  $('rate-bad').setAttribute('aria-pressed', String(bad));
+}
+function renderCarryOver(meeting) {
+  const carry = meeting?.carryOver;
+  $('carry-over').hidden = !carry;
+  if (!carry) {
+    $('carry-over-source').textContent = '';
+    $('carry-over-list').replaceChildren();
+    return;
+  }
+  $('carry-over-source').textContent =
+    `Item terbuka dari "${carry.title}" (${dates.format(new Date(carry.started_at))}).`;
+  $('carry-over-list').replaceChildren(...carry.items.map(item => {
+    const li = document.createElement('li');
+    li.textContent = item;
+    return li;
+  }));
+}
+function resetEvidence() {
+  evidenceOpen = false;
+  evidenceFor = undefined;
+  $('toggle-evidence').setAttribute('aria-expanded', 'false');
+  $('toggle-evidence').textContent = 'Tampilkan bukti';
+  $('recap-evidence').hidden = true;
+  $('recap-evidence-list').replaceChildren();
+}
 function renderRecap() {
   const recap = current?.recap;
   const body = recap?.body ?? '';
@@ -195,10 +233,16 @@ function renderRecap() {
     : recap?.state === 'ready' ? 'Rangkuman tersimpan.' : body ? 'Rangkuman sebelumnya ditampilkan.' : 'Belum ada rangkuman.';
   $('recap-error').textContent = recap?.error ?? '';
   $('recap-body').hidden = !body || !current?.ended_at;
+  const showRecapTools = Boolean(current?.ended_at && body);
+  $('toggle-evidence').hidden = !showRecapTools;
+  $('rate-good').parentElement.hidden = !showRecapTools;
   if (body !== renderedRecap) {
     renderAnswer($('recap-body'), body);
     renderedRecap = body;
+    resetEvidence();
   }
+  if (!showRecapTools) resetEvidence();
+  renderRating();
 }
 
 let renderedLiveRecap;
@@ -221,8 +265,11 @@ function show(meeting) {
   $('answer-preview').hidden = true;
   $('answer-preview').textContent = '';
   if (!meeting) refreshSpeakers();
+  evidenceFor = undefined;
   renderRecap();
   renderLiveRecap();
+  renderCarryOver(meeting);
+  if ($('followup-dialog').open) $('followup-dialog').close();
   captureForMeeting(meeting?.ended_at ? undefined : meeting?.id);
   $('new-meeting').hidden = Boolean(meeting);
   $('history').hidden = Boolean(meeting);
@@ -443,7 +490,10 @@ $('capture-toggle').addEventListener('click', operation('Menyiapkan audio…', a
   const system = $('system').checked;
   const separate = system && $('separate-speakers').checked;
   try {
-    capture = await startCapture({ microphone: $('microphone').checked, system }, {
+    capture = await startCapture({
+      microphone: $('microphone').checked, system,
+      microphoneId: $('microphone-device').value || undefined,
+    }, {
       transcribe: (source, pcm) => api.transcribe(id, source, pcm),
       onError: onCaptureError,
       async onReady() {
@@ -582,6 +632,120 @@ $('generate-recap').addEventListener('click', operation('Menyiapkan rangkuman…
   renderRecap();
   $('recap-state').focus();
 }));
+$('toggle-evidence').addEventListener('click', operation('Memuat bukti rangkuman…', async () => {
+  if (!current) return;
+  if (evidenceOpen) {
+    evidenceOpen = false;
+    $('recap-evidence').hidden = true;
+    $('toggle-evidence').setAttribute('aria-expanded', 'false');
+    $('toggle-evidence').textContent = 'Tampilkan bukti';
+    return;
+  }
+  const id = current.id;
+  const items = evidenceFor?.id === id ? evidenceFor.items : await api.recapEvidence(id);
+  if (!current || current.id !== id) return;
+  evidenceFor = { id, items };
+  evidenceOpen = true;
+  const list = $('recap-evidence-list');
+  if (items.length) {
+    list.replaceChildren(...items.map(item => {
+      const li = document.createElement('li');
+      const heading = document.createElement('strong');
+      heading.textContent = item.heading;
+      const quote = document.createElement('blockquote');
+      quote.textContent = item.quote;
+      const source = document.createElement('small');
+      source.textContent = item.source;
+      li.append(heading, quote, source);
+      return li;
+    }));
+  } else {
+    const li = document.createElement('li');
+    li.textContent = 'Belum ada kutipan transkrip atau catatan yang cocok dengan rangkuman.';
+    list.replaceChildren(li);
+  }
+  $('recap-evidence').hidden = false;
+  $('toggle-evidence').setAttribute('aria-expanded', 'true');
+  $('toggle-evidence').textContent = 'Sembunyikan bukti';
+}));
+for (const [id, value] of [['rate-good', 'good'], ['rate-bad', 'bad']]) {
+  $(id).addEventListener('click', operation('Menyimpan penilaian…', async () => {
+    if (!current?.ended_at) return;
+    const next = current.rating === value ? null : value;
+    current.rating = await api.rateRecap(current.id, next);
+    renderRating();
+    status(current.rating === 'good' ? 'Rangkuman ditandai baik.'
+      : current.rating === 'bad' ? 'Rangkuman ditandai perlu diperbaiki.' : 'Penilaian rangkuman dihapus.');
+  }));
+}
+async function generateFollowUp() {
+  if (!current || followUpBusy) return;
+  followUpBusy = true;
+  $('followup-generate').disabled = true;
+  $('followup-copy').disabled = true;
+  $('followup-mailto').disabled = true;
+  $('followup-status').textContent = 'Menyusun draf email…';
+  $('followup-error').textContent = '';
+  try {
+    const draft = await api.followUpDraft(current.id, $('followup-tone').value);
+    $('followup-subject').value = draft.subject;
+    $('followup-body').value = draft.body;
+    $('followup-status').textContent = 'Draf siap. Anda bisa mengubah subjek dan isi sebelum menyalin.';
+    $('followup-copy').disabled = false;
+    $('followup-mailto').disabled = false;
+  } catch (error) {
+    $('followup-status').textContent = '';
+    $('followup-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+  } finally {
+    followUpBusy = false;
+    $('followup-generate').disabled = false;
+  }
+}
+function openFollowUp() {
+  if (!current) return;
+  $('followup-error').textContent = '';
+  $('followup-status').textContent = '';
+  $('followup-subject').value = '';
+  $('followup-body').value = '';
+  $('followup-copy').disabled = true;
+  $('followup-mailto').disabled = true;
+  if (!$('followup-dialog').open) $('followup-dialog').showModal();
+  void generateFollowUp();
+}
+$('followup-generate').addEventListener('click', () => { void generateFollowUp(); });
+$('followup-tone').addEventListener('change', () => {
+  if ($('followup-dialog').open) void generateFollowUp();
+});
+$('followup-copy').addEventListener('click', async () => {
+  const subject = $('followup-subject').value.trim();
+  const body = $('followup-body').value.trim();
+  if (!subject || !body) {
+    $('followup-error').textContent = 'Isi subjek dan isi email sebelum menyalin.';
+    return;
+  }
+  try {
+    await api.copyText(`Subjek: ${subject}\n\n${body}`);
+    $('followup-error').textContent = '';
+    $('followup-status').textContent = 'Draf email disalin ke clipboard.';
+  } catch (error) {
+    $('followup-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+  }
+});
+$('followup-mailto').addEventListener('click', async () => {
+  const subject = $('followup-subject').value.trim();
+  const body = $('followup-body').value.trim();
+  if (!subject || !body) {
+    $('followup-error').textContent = 'Isi subjek dan isi email sebelum membuka aplikasi email.';
+    return;
+  }
+  try {
+    await api.openMailto({ subject, body }, $('followup-to').value);
+    $('followup-error').textContent = '';
+    $('followup-status').textContent = 'Aplikasi email dibuka.';
+  } catch (error) {
+    $('followup-error').textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+  }
+});
 api.onRecap((id, recap) => {
   if (current?.id !== id) return;
   current.recap = recap;
@@ -694,15 +858,80 @@ $('ask').addEventListener('submit', requestAnswer());
 for (const [id, question] of [
   ['recap', 'Ringkas rapat saat ini. Pisahkan poin diskusi, keputusan, dan pertanyaan terbuka.'],
   ['actions', 'Buat daftar tindak lanjut rapat ini. Cantumkan pemilik dan tenggat hanya jika disebut.'],
-  ['follow-up', 'Tulis draf email setelah rapat ini. Cantumkan subjek, keputusan, dan langkah berikutnya. Jangan mereka-reka penerima atau tanggal.'],
 ]) {
   $(id).addEventListener('click', requestAnswer(question));
 }
+$('follow-up').addEventListener('click', event => {
+  event.preventDefault();
+  openFollowUp();
+});
+
+const micDeviceKey = 'sela-microphone-device';
+async function refreshMicrophones() {
+  const select = $('microphone-device');
+  const devices = await navigator.mediaDevices?.enumerateDevices?.().catch(() => []) ?? [];
+  const inputs = devices.filter(device => device.kind === 'audioinput');
+  const saved = localStorage.getItem(micDeviceKey) ?? '';
+  select.replaceChildren(new Option('Default sistem', ''),
+    ...inputs.map((device, index) => new Option(device.label || `Mikrofon ${index + 1}`, device.deviceId)));
+  select.value = [...select.options].some(option => option.value === saved) ? saved : '';
+}
+$('microphone-device').addEventListener('change', () => {
+  if ($('microphone-device').value) localStorage.setItem(micDeviceKey, $('microphone-device').value);
+  else localStorage.removeItem(micDeviceKey);
+});
+navigator.mediaDevices?.addEventListener?.('devicechange', () => { void refreshMicrophones(); });
+async function stopClipboardDictation() {
+  if (!dictateSession) return;
+  const session = dictateSession;
+  dictateSession = undefined;
+  clearTimeout(dictateTimer);
+  dictateTimer = undefined;
+  transcribingClipboard = true;
+  status('Mentranskripsi dikte…');
+  try {
+    const pcm = await session.stop();
+    if (!pcm.byteLength) throw new Error('Tidak ada audio yang direkam.');
+    const text = await api.dictate(pcm);
+    if (!text) throw new Error('Tidak ada suara yang dikenali.');
+    await api.copyText(text);
+    $('error').textContent = '';
+    status('Hasil dikte disalin ke clipboard.');
+  } catch (error) {
+    status('');
+    $('error').textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+  } finally {
+    transcribingClipboard = false;
+  }
+}
+async function toggleClipboardDictation() {
+  if (dictateSession) {
+    await stopClipboardDictation();
+    return;
+  }
+  if (clipboardDictating || transcribingClipboard || running) return;
+  clipboardDictating = true;
+  try {
+    if (current && !current.ended_at) throw new Error('Dikte ke clipboard tidak tersedia saat rapat aktif.');
+    $('error').textContent = '';
+    const session = await startDictation();
+    dictateSession = session;
+    status('Mendengarkan… tekan Ctrl+Shift+D lagi untuk berhenti (maksimal 15 detik).');
+    dictateTimer = setTimeout(() => { void stopClipboardDictation(); }, 15_000);
+  } catch (error) {
+    status('');
+    $('error').textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+  } finally {
+    clipboardDictating = false;
+  }
+}
+api.onDictateToggle(() => { void toggleClipboardDictation(); });
 
 initTheme($('theme'));
 initAnswerOptions($('mode'), $('length'), api);
 initSettings(() => { void refreshModels().catch(() => {}); });
 void refreshModels().catch(() => {});
+void refreshMicrophones();
 
 api.onAnswers((id, answers) => {
   if (current?.id === id) renderAnswers(answers);
