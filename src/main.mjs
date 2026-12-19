@@ -23,7 +23,7 @@ import { captureQueue, createBrowserCompanion } from './browser-companion.mjs';
 import { screenContext } from './screen-context.mjs';
 import { noteConnectors } from './note-connectors.mjs';
 import { liveSpeech } from './live-speech.mjs';
-import { latestSystemQuestion } from './auto-answer.mjs';
+import { claimAutoAnswer, isCurrentAudioQuestion, rememberAudioQuestion } from './auto-answer.mjs';
 import { openModes } from './mode-store.mjs';
 import { companySearch, companySource } from './company.mjs';
 import { recapQueue, summarizeLiveMeeting } from './meeting-recap.mjs';
@@ -230,6 +230,8 @@ async function openApp() {
   handle('resume', id => {
     meetings.resume(id);
     liveRecaps?.forget(id);
+    if (lastAuto?.id === id) lastAuto = undefined;
+    if (audioQuestion?.id === id) audioQuestion = undefined;
     shortcuts.activate();
     embeddings.start();
     return id;
@@ -406,7 +408,7 @@ async function openApp() {
   }
   function publishTranscript(id, source, line) {
     if (source === 'Sistem') {
-      audioQuestion = { id, question: latestSystemQuestion(line, source, '') };
+      audioQuestion = rememberAudioQuestion(audioQuestion, id, line, source);
     }
     publishOverlay(source);
     if (!win.isDestroyed()) win.webContents.send('sela:live-transcript', id, line);
@@ -439,7 +441,10 @@ async function openApp() {
         const text = meetings.appendTranscript(id, lines.join('\n'));
         publishTranscript(id, 'Sistem', text);
       }, error => {
-        if (liveAudio === audio && !win.isDestroyed()) win.webContents.send('sela:live-speech-error', id, error.message);
+        if (liveAudio === audio) {
+          if (!win.isDestroyed()) win.webContents.send('sela:live-speech-error', id, error.message);
+          if (overlay && !overlay.isDestroyed()) overlay.webContents.send('sela:live-speech-error', id, error.message);
+        }
       }, undefined, number, separate);
       await audio.stream.ready;
       return true;
@@ -639,12 +644,15 @@ async function openApp() {
     if (context) sources.push({ type: 'context', name: context?.images?.length ? 'Tangkapan layar' : 'Konteks browser' });
     return sources;
   }
-  async function liveWebSearch(question, signal) {
+  async function liveWebSearch(question, signal, budgetMs) {
     if (!meetings.webSearchEnabled()) return undefined;
+    const budget = Number.isSafeInteger(budgetMs) && budgetMs > 0 ? AbortSignal.timeout(budgetMs) : undefined;
+    const searchSignal = signal && budget ? AbortSignal.any([signal, budget]) : (signal ?? budget);
     try {
-      const results = await webSearch(question, { endpoint: process.env.SELA_WEB_SEARCH_URL, signal });
+      const results = await webSearch(question, { endpoint: process.env.SELA_WEB_SEARCH_URL, signal: searchSignal });
       return { query: question, results };
     } catch (error) {
+      if (signal?.aborted) throw error;
       return { query: question, results: [], error: error.message };
     }
   }
@@ -805,35 +813,41 @@ async function openApp() {
   }
   handle('overlay-ask', (id, question, model, length, mode, smart) => overlayAnswer(id, question, model, length, mode, true, smart === true), 'overlay');
   handle('overlay-auto', async (id, question, model, length, mode) => {
-    if (!question || audioQuestion?.id !== id || audioQuestion.question !== question ||
-        (lastAuto?.id === id && lastAuto.question === question) || !meetings.isActive(id)) return null;
+    if (!question || !isCurrentAudioQuestion(audioQuestion, id, question) ||
+        !claimAutoAnswer(lastAuto, id, question) || !meetings.isActive(id)) return null;
     const panel = overlay;
     const section = meetings.section(id);
     const signal = AbortSignal.timeout(30_000);
     const current = () => overlay === panel && !panel.isDestroyed() && meetings.isActive(id) && meetings.section(id) === section;
+    const stillCurrent = () => current() && isCurrentAudioQuestion(audioQuestion, id, question);
     lastAuto = { id, question };
-    const config = withModel(await providers.llm(), model);
-    if (!current()) return null;
-    const references = meetings.referenceText(id, question);
-    const modeContext = modes.context(mode, question);
-    const profileContext = profile.meetingContext(question);
-    const search = await liveWebSearch(question, signal);
-    if (!current()) return null;
-    const meeting = meetings.get(id);
-    const text = await autoReply({
-      config, question, length, mode, modeContext, transcript: meeting.transcript, signal,
-      references, notes: meeting.notes, profile: profileContext, webSearch: search,
-      onPartial: partial => {
-        if (current()) panel.webContents.send('sela:overlay-answer-progress', id, partial);
-      },
-    });
-    if (!text || !current()) return null;
-    const sources = collectAnswerSources({ references, modeContext, webSearch: search, profileContext });
-    meetings.addAnswer(id, question, text, model, sources);
-    const answers = meetings.get(id).answers;
-    publishOverlay();
-    if (!win.isDestroyed()) win.webContents.send('sela:answers-update', id, answers);
-    return answers.at(-1);
+    try {
+      const config = withModel(await providers.llm(), model);
+      if (!stillCurrent()) return null;
+      const references = meetings.referenceText(id, question);
+      const modeContext = modes.context(mode, question);
+      const profileContext = profile.meetingContext(question);
+      const search = await liveWebSearch(question, signal, 10_000);
+      if (!stillCurrent()) return null;
+      const meeting = meetings.get(id);
+      const text = await autoReply({
+        config, question, length, mode, modeContext, transcript: meeting.transcript, signal,
+        references, notes: meeting.notes, profile: profileContext, webSearch: search,
+        onPartial: partial => {
+          if (stillCurrent()) panel.webContents.send('sela:overlay-answer-progress', id, partial);
+        },
+      });
+      if (!text || !stillCurrent()) return null;
+      const sources = collectAnswerSources({ references, modeContext, webSearch: search, profileContext });
+      meetings.addAnswer(id, question, text, model, sources);
+      const answers = meetings.get(id).answers;
+      publishOverlay();
+      if (!win.isDestroyed()) win.webContents.send('sela:answers-update', id, answers);
+      return answers.at(-1);
+    } catch (error) {
+      if (lastAuto?.id === id && lastAuto.question === question) lastAuto = undefined;
+      throw error;
+    }
   }, 'overlay');
   handle('copy-markdown', id => {
     clipboard.writeText(meetingMarkdown(meetings.get(id)));

@@ -3,12 +3,26 @@ const directAddress = /(?:^|[^\p{L}])(?:anda|kamu|kau|kalian|you|your)(?=$|[^\p{
 const requestVerb = /^(?:tolong|mohon|silakan|jelaskan|uraikan|ceritakan|bantu|tunjukkan|sebutkan|berikan|tampilkan|hitung|bandingkan|rangkum|buat|tulis|carikan|please|explain|describe|tell\s+(?:me|us)|show|list|give|summarize|compare|write)\b/i;
 const thirdParty = /^(?:apakah\s+(?:dia|beliau|mereka|ia)\b|does\s+(?:he|she|they)\b|is\s+(?:he|she|they)\b)/i;
 
+export function isCurrentAudioQuestion(audioQuestion, id, question) {
+  return Boolean(audioQuestion && audioQuestion.id === id && audioQuestion.question === question);
+}
+
+export function claimAutoAnswer(last, id, question) {
+  if (last && last.id === id && last.question === question) return false;
+  return true;
+}
+
 export function classifyLocalQuestion(question) {
   const text = typeof question === 'string' ? question.trim() : '';
   if (!text) return 'skip';
   if (thirdParty.test(text)) return 'skip';
   if (directAddress.test(text) || requestVerb.test(text)) return 'answer';
   return 'unknown';
+}
+
+export function rememberAudioQuestion(current, id, transcript, source) {
+  const question = latestSystemQuestion(transcript, source, '');
+  return question ? { id, question } : current;
 }
 
 export function latestSystemQuestion(transcript, source, previous) {

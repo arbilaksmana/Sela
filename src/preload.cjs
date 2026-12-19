@@ -157,4 +157,7 @@ contextBridge.exposeInMainWorld('selaOverlay', {
   onAnswerProgress: handler => {
     ipcRenderer.on('sela:overlay-answer-progress', (_event, id, text) => handler(id, text));
   },
+  onLiveSpeechError: handler => {
+    ipcRenderer.on('sela:live-speech-error', (_event, id, text) => handler(id, text));
+  },
 });

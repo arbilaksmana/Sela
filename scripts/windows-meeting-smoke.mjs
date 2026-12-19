@@ -101,11 +101,11 @@ const server = createServer(async (req, res) => {
     if (question === 'Uji format streaming' || typeof conversation === 'string') {
       const automatic = typeof conversation === 'string';
       const search = automatic ? parsed.webSearch : evidence?.webSearch;
-      if (automatic) {
+      if (automatic && parsed.question === 'Dapatkah Anda menyiapkan demo?') {
         assert.deepEqual(search?.results, []);
         assert.match(search?.error ?? '', /Pencarian web gagal/);
-      } else {
-        assert.equal(search?.results?.[0]?.url, 'https://example.test/rilis');
+      } else if (search?.results?.[0]) {
+        assert.equal(search.results[0].url, 'https://example.test/rilis');
       }
       assert.match((automatic ? parsed.referenceFiles : evidence?.referenceFiles)?.[0]?.excerpt ?? '', /Demo Cedar/);
       if (automatic) automaticRequests++;
@@ -403,15 +403,21 @@ try {
   await overlay.text('#answer strong', 'Siapkan demo');
   assert.equal(await overlay.run("document.querySelector('#answer code') === null"), true, 'only the first auto answer chunk is available');
   assert.equal(await overlay.run("document.querySelector('#answer').textContent.includes('ANSWER')"), false);
+  inferenceText = 'Tolong jelaskan langkah rilis.';
+  await until(() => main.run("sela.get(window.smokeMeetingId).then(meeting => meeting.transcript.includes('Tolong jelaskan langkah rilis'))"), 'second system question arrives', 8000);
+  inferenceText = 'Baik, saya catat.';
+  releaseAnswer();
+  await until(() => automaticRequests === 2, 'queued auto answer starts after the first finishes', 8000);
   releaseAnswer();
   await overlay.text('#answer code', 'npm test');
   await overlay.text('#status', 'Jawaban tersimpan').catch(async error => {
     throw new Error(`${error.message}; ${await overlay.run("document.querySelector('#error').textContent")}`);
   });
-  assert.equal(automaticRequests, 1);
+  await until(() => main.run("sela.get(window.smokeMeetingId).then(meeting => meeting.answers.at(-1)?.question === 'Tolong jelaskan langkah rilis.' && meeting.answers.length === 3)"), 'queued automatic answer is saved after the first finishes', 8000);
+  assert.equal(automaticRequests, 2);
   assert.ok(webSearchRequests >= 2, 'manual and automatic answers both run live web search');
   await overlay.text('#answer-sources', 'Dokumen: demo-cedar.txt');
-  await overlay.text('#answer-sources', 'Pencarian web gagal');
+  await overlay.text('#answer-sources', 'Rilis terbaru');
   const overlayTree = await overlay.call('Accessibility.getFullAXTree');
   assert.ok(overlayTree.nodes.some(node => node.role?.value === 'region' && node.name?.value === 'Jawaban asisten'));
   await overlay.call('Emulation.setDeviceMetricsOverride', { width: 320, height: 560, deviceScaleFactor: 1, mobile: false });

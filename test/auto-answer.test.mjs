@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { autoReply } from '../src/assistant.mjs';
-import { classifyLocalQuestion, latestSystemQuestion } from '../src/auto-answer.mjs';
+import { claimAutoAnswer, classifyLocalQuestion, isCurrentAudioQuestion, latestSystemQuestion, rememberAudioQuestion } from '../src/auto-answer.mjs';
 
 test('Auto Answer only accepts a new system-audio question, never a pasted question or the mic', () => {
   const transcript = 'Mikrofon: Rilis besok.\nSistem: Sudah selesai audit?';
@@ -17,6 +17,29 @@ test('Auto Answer detects request and question phrases without a question mark, 
   assert.equal(latestSystemQuestion('Sistem (Pembicara 1): Bagaimana rencana rilis.', 'Sistem', ''), 'Bagaimana rencana rilis.');
   assert.equal(latestSystemQuestion('Sistem: Besok kita rilis.', 'Sistem', ''), '');
   assert.equal(latestSystemQuestion('Sistem: Bagaimana rencana rilis', 'Sistem', ''), '');
+});
+
+test('non-question system lines keep the last question while auto answer is running', () => {
+  const asked = { id: 7, question: 'Apa rencana rilis?' };
+  assert.deepEqual(rememberAudioQuestion(asked, 7, 'Sistem: Baik, saya catat.', 'Sistem'), asked);
+  assert.deepEqual(rememberAudioQuestion(asked, 7, 'Sistem: Terima kasih.', 'Sistem'), asked);
+  assert.deepEqual(rememberAudioQuestion(asked, 7, 'Mikrofon: Siap.', 'Mikrofon'), asked);
+  assert.deepEqual(rememberAudioQuestion(asked, 7, 'Sistem: Kapan rilis?', 'Sistem'), { id: 7, question: 'Kapan rilis?' });
+  assert.deepEqual(rememberAudioQuestion(undefined, 7, 'Sistem: Baik.', 'Sistem'), undefined);
+});
+
+test('auto answer request must still match the latest system question', () => {
+  assert.equal(isCurrentAudioQuestion({ id: 4, question: 'Apa rencana?' }, 4, 'Apa rencana?'), true);
+  assert.equal(isCurrentAudioQuestion({ id: 4, question: 'Apa rencana?' }, 4, 'Apa risiko?'), false);
+  assert.equal(isCurrentAudioQuestion({ id: 4, question: 'Apa rencana?' }, 5, 'Apa rencana?'), false);
+  assert.equal(isCurrentAudioQuestion(undefined, 4, 'Apa rencana?'), false);
+});
+
+test('the same auto question is answered once per meeting and can be answered again on another meeting', () => {
+  assert.equal(claimAutoAnswer(undefined, 1, 'Apa rencana?'), true);
+  assert.equal(claimAutoAnswer({ id: 1, question: 'Apa rencana?' }, 1, 'Apa rencana?'), false);
+  assert.equal(claimAutoAnswer({ id: 1, question: 'Apa rencana?' }, 1, 'Apa risiko?'), true);
+  assert.equal(claimAutoAnswer({ id: 1, question: 'Apa rencana?' }, 2, 'Apa rencana?'), true);
 });
 
 test('local Auto Answer classifier skips third-party questions and marks direct requests', () => {
