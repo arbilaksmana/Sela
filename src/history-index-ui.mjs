@@ -4,6 +4,7 @@ export function initHistoryIndex(api) {
   const form = $('history-index-form');
   const endpoint = $('history-index-endpoint');
   const model = $('history-index-model');
+  const key = $('history-index-key');
   const build = $('history-index-build');
   const disable = $('history-index-disable');
   const status = $('history-index-state');
@@ -14,14 +15,14 @@ export function initHistoryIndex(api) {
   function render(next, updateFields = false) {
     state = next;
     disable.hidden = !next.config;
-    build.textContent = next.config ? 'Simpan dan lanjutkan indeks' : 'Aktifkan indeks lokal';
+    build.textContent = next.config ? 'Simpan dan lanjutkan indeks' : 'Aktifkan indeks';
     if (updateFields && next.config) {
       endpoint.value = next.config.endpoint;
       model.value = next.config.model;
     }
-    status.textContent = !next.config ? 'Indeks lokal belum aktif. Tanya riwayat memakai kata kunci.'
+    status.textContent = !next.config ? 'Indeks embedding belum aktif. Tanya riwayat memakai kata kunci.'
       : next.working ? `Mengindeks rapat: ${next.indexed} dari ${next.total}.`
-        : `Indeks lokal: ${next.indexed} dari ${next.total} rapat.`;
+        : `Indeks embedding: ${next.indexed} dari ${next.total} rapat.`;
     error.textContent = next.error ? `${next.error} Tanya riwayat tetap bisa memakai kata kunci.` : '';
   }
   function showError(failure) {
@@ -43,7 +44,8 @@ export function initHistoryIndex(api) {
   api.onHistoryIndex(next => render(next, !state));
   form.addEventListener('submit', event => {
     event.preventDefault();
-    void configure({ endpoint: endpoint.value, model: model.value }, build);
+    const input = { endpoint: endpoint.value, model: model.value, key: key.value };
+    void configure(input, build).finally(() => { key.value = ''; });
   });
   disable.addEventListener('click', () => { void configure(null, disable); });
   void api.historyIndexState().then(next => { if (!state) render(next, true); }).catch(showError);

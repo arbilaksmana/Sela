@@ -207,3 +207,37 @@ test('custom cloud speech stores its key safely, reuses it for the same endpoint
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('embedding provider stores its key encrypted and resolves an OpenAI-compatible endpoint', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sela-providers-embedding-'));
+  const path = join(dir, 'providers.json');
+  const storage = {
+    isAsyncEncryptionAvailable: async () => true,
+    getSelectedStorageBackend: () => 'test',
+    encryptStringAsync: async value => Buffer.from(value).reverse(),
+    decryptStringAsync: async buffer => ({ result: Buffer.from(buffer).reverse().toString() }),
+  };
+  const saved = providerSettings(path, storage, {});
+  try {
+    const input = {
+      kind: 'openai', baseUrl: 'https://embed.example/v1', model: 'text-embedding-3-small', key: 'embed-secret',
+    };
+    const view = await saved.save('embedding', input);
+    assert.deepEqual(view.embedding, {
+      kind: 'openai', baseUrl: 'https://embed.example/v1', model: 'text-embedding-3-small', hasKey: true,
+    });
+    assert.equal((await readFile(path, 'utf8')).includes('embed-secret'), false);
+    assert.deepEqual(await saved.embedding(), {
+      endpoint: 'https://embed.example/v1/embeddings', model: 'text-embedding-3-small', key: 'embed-secret',
+    });
+    await saved.save('embedding', { ...input, key: '' });
+    assert.equal((await saved.embedding()).key, 'embed-secret');
+    await assert.rejects(saved.save('embedding', { ...input, baseUrl: 'https://other.example/v1', key: '' }), /API key/);
+    await assert.rejects(saved.save('embedding', { ...input, baseUrl: 'http://embed.example/v1' }), /URL HTTPS/);
+    await saved.save('embedding', { kind: 'none' });
+    assert.equal(await saved.embedding(), null);
+    assert.equal((await saved.view()).embedding.kind, 'none');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

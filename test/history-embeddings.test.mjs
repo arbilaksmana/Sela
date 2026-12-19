@@ -4,23 +4,26 @@ import { answerHistory } from '../src/history-answer.mjs';
 import { embeddingConfig, historyEmbeddings, searchLibrary } from '../src/history-embeddings.mjs';
 import { openMeetings } from '../src/meetings.mjs';
 
-const config = { endpoint: 'http://127.0.0.1:11434', model: 'fixture-embed' };
+const config = { endpoint: 'https://embed.example/v1', model: 'fixture-embed' };
 const chat = async () => ({ endpoint: 'http://127.0.0.1:11434/v1/chat/completions', model: 'fixture-chat', local: true });
 
-test('local semantic recall adds a source with no shared keywords, invalidates edits and excludes active meetings', async () => {
+test('cloud semantic recall adds a source with no shared keywords, invalidates edits and excludes active meetings', async () => {
   const db = openMeetings(':memory:');
   let available = true;
+  let key = 'embed-key';
   const observed = [];
   const index = historyEmbeddings(db, () => {}, async (url, options) => {
-    assert.equal(url, 'http://127.0.0.1:11434/api/embed');
+    assert.equal(url, 'https://embed.example/v1/embeddings');
     assert.equal(options.redirect, 'error');
-    assert.equal(options.headers.Authorization, undefined);
+    assert.equal(options.headers.Authorization, 'Bearer embed-key');
     const { input, model } = JSON.parse(options.body);
     assert.equal(model, 'fixture-embed');
     observed.push(...input);
-    return available ? Response.json({ embeddings: input.map(item => /onboarding|orientasi/.test(item) ? [1, 0, 0] : [0, 1, 0]) })
+    return available ? Response.json({ data: input.map((item, index) => ({
+      index, embedding: /onboarding|orientasi/.test(item) ? [1, 0, 0] : [0, 1, 0],
+    })) })
       : new Response(null, { status: 503 });
-  });
+  }, async () => key);
   const question = 'Kapan onboarding?';
   const ask = () => answerHistory(db, chat, question, '', async (_url, options) => {
     const { evidence } = JSON.parse(JSON.parse(options.body).messages[1].content);
@@ -44,6 +47,10 @@ test('local semantic recall adds a source with no shared keywords, invalidates e
     await index.start();
     assert.equal(index.status().indexed, 2);
     assert.equal((await ask()).sources[0].id, relevant);
+    key = 'rotated-key';
+    await index.start();
+    assert.equal(index.status().indexed, 2);
+    key = 'embed-key';
     const semantic = await searchLibrary(db, index, 'onboarding', '');
     assert.equal(semantic.some(row => row.id === relevant && row.semantic && row.folder === 'SDM'), true);
     assert.deepEqual(await searchLibrary(db, index, 'onboarding', 'none'), []);
@@ -62,10 +69,15 @@ test('local semantic recall adds a source with no shared keywords, invalidates e
   } finally { index.close(); db.close(); }
 });
 
-test('remote endpoints and cloud model names cannot be used for the local index', () => {
-  for (const endpoint of ['https://ollama.example/api/embed', 'http://127.0.0.1:11434/api/embed?x=1',
-    'http://127.0.0.1:11434/api/generate', 'http://user@127.0.0.1:11434']) {
-    assert.throws(() => embeddingConfig({ ...config, endpoint }), /alamat Ollama lokal/);
+test('embedding config accepts HTTPS OpenAI-compatible endpoints and loopback test endpoints only', () => {
+  assert.deepEqual(embeddingConfig({ endpoint: 'https://embed.example/v1/', model: 'text-embedding-3-small' }), {
+    endpoint: 'https://embed.example/v1/embeddings', model: 'text-embedding-3-small',
+  });
+  assert.equal(embeddingConfig({ endpoint: 'http://127.0.0.1:11434/v1', model: 'fixture-embed' }).endpoint,
+    'http://127.0.0.1:11434/v1/embeddings');
+  for (const endpoint of ['http://embed.example/v1', 'https://user@embed.example/v1',
+    'https://embed.example/v1?x=1', 'not a url', 'https://embed.example/v1#hash']) {
+    assert.throws(() => embeddingConfig({ ...config, endpoint }), /URL HTTPS/);
   }
-  assert.throws(() => embeddingConfig({ ...config, model: 'gemma:cloud' }), /model embedding lokal/);
+  assert.throws(() => embeddingConfig({ ...config, model: 'bad model' }), /model embedding/);
 });

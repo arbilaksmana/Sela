@@ -63,12 +63,12 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify({ data: [{ id: 'fixture' }, { id: 'fixture-alt' }] }));
       return;
     }
-    if (req.url === '/api/embed') {
+    if (req.url === '/v1/embeddings') {
       const { input, model } = JSON.parse(body);
       assert.equal(model, 'fixture-embed');
-      assert.equal(req.headers.authorization, undefined);
+      assert.equal(req.headers.authorization, 'Bearer fixture-embed-key');
       res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ embeddings: input.map(() => [1, 0]) }));
+      res.end(JSON.stringify({ data: input.map((_, index) => ({ index, embedding: [1, 0] })) }));
       return;
     }
     const { messages: [system, user], stream } = JSON.parse(body);
@@ -282,10 +282,12 @@ try {
   assert.equal(await main.run("sela.overlayActions().then(rows => rows.length === 1 && rows[0].label === 'Ringkas cepat')"), true);
   await settingsReflow('Tampilan');
   await main.click('[data-settings="recaps"]');
-  await main.run(`document.querySelector('#history-index-endpoint').value = 'http://127.0.0.1:${server.address().port}';
+  await main.run(`document.querySelector('#history-index-endpoint').value = 'http://127.0.0.1:${server.address().port}/v1';
     document.querySelector('#history-index-model').value = 'fixture-embed';
+    document.querySelector('#history-index-key').value = 'fixture-embed-key';
     document.querySelector('#history-index-form').requestSubmit()`);
-  await main.text('#history-index-state', 'Indeks lokal: 0 dari 0');
+  await main.text('#history-index-state', 'Indeks embedding: 0 dari 0');
+  assert.equal(await main.run("sela.providers().then(view => view.embedding.hasKey && view.embedding.model === 'fixture-embed' && !JSON.stringify(view).includes('fixture-embed-key'))"), true);
   await main.click('[data-settings="speech"]');
   await main.run(`document.querySelector('#speech-kind').value = 'custom';
     document.querySelector('#speech-kind').dispatchEvent(new Event('change'));

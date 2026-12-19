@@ -492,15 +492,18 @@
           <p id="custom-template-status" role="status"></p>
           <p id="custom-template-error" role="alert"></p>
           <h4>Pencarian berdasarkan makna</h4>
-          <p class="field-hint" id="history-index-hint">Tanya riwayat bisa menemukan istilah berbeda yang maknanya serupa. Ollama menerima cuplikan dari hingga 100 rapat selesai terbaru. Untuk menjaga pengindeksan tetap lokal, gunakan model embedding lokal dan matikan fitur cloud di Ollama.</p>
+          <p class="field-hint" id="history-index-hint">Tanya riwayat bisa menemukan istilah berbeda yang maknanya serupa. Sela mengirim cuplikan hingga 100 rapat selesai terbaru ke endpoint embedding OpenAI-compatible yang Anda pilih.</p>
           <form id="history-index-form" aria-describedby="history-index-hint">
-            <label for="history-index-endpoint">Alamat Ollama</label>
-            <input id="history-index-endpoint" type="url" maxlength="500" value="http://127.0.0.1:11434" required>
-            <label for="history-index-model">Model embedding lokal</label>
-            <input id="history-index-model" maxlength="150" placeholder="embeddinggemma" required spellcheck="false">
+            <label for="history-index-endpoint">URL dasar endpoint embedding</label>
+            <input id="history-index-endpoint" type="url" maxlength="500" placeholder="https://api.openai.com/v1" required spellcheck="false" autocomplete="off">
+            <label for="history-index-model">ID model embedding</label>
+            <input id="history-index-model" maxlength="150" placeholder="text-embedding-3-small" required spellcheck="false" autocomplete="off">
+            <label for="history-index-key">API key embedding</label>
+            <input id="history-index-key" type="password" maxlength="2000" autocomplete="off" aria-describedby="history-index-key-hint">
+            <p class="field-hint" id="history-index-key-hint">Kosongkan untuk memakai kunci tersimpan bila URL dasar dan model tidak berubah.</p>
             <div class="actions">
-              <button type="submit" class="primary" id="history-index-build">Aktifkan indeks lokal</button>
-              <button id="history-index-disable" type="button" hidden>Matikan indeks lokal</button>
+              <button type="submit" class="primary" id="history-index-build">Aktifkan indeks</button>
+              <button id="history-index-disable" type="button" hidden>Matikan indeks</button>
             </div>
           </form>
           <p id="history-index-state" role="status"></p>

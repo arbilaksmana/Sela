@@ -1,6 +1,7 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { cloudJson, llmConfig, modelConfig, speechConfig } from './cloud.mjs';
 import { customSpeechConfig, testSpeech, whisperEndpoint } from './speech.mjs';
+import { embeddingConfig } from './history-embeddings.mjs';
 
 export async function providerModels(config, request = fetch) {
   let url;
@@ -24,6 +25,7 @@ const defaults = {
   llm: { kind: 'env', baseUrl: '', model: '', backgroundModel: '', responseLanguage: 'auto' },
   llmFallback: { kind: 'none', baseUrl: '', model: '' },
   speech: { kind: 'env', dictionary: [], baseUrl: '', model: '' },
+  embedding: { kind: 'none', baseUrl: '', model: '' },
 };
 
 function parseDictionary(value) {
@@ -71,6 +73,7 @@ export function providerSettings(path, storage, env = process.env) {
           ...defaults.speech, ...(parsed?.speech ?? {}),
           dictionary: Array.isArray(parsed?.speech?.dictionary) ? parsed.speech.dictionary : [],
         },
+        embedding: { ...defaults.embedding, ...(parsed?.embedding ?? {}) },
       };
     } catch (error) {
       if (error.code === 'ENOENT') return defaults;
@@ -97,7 +100,7 @@ export function providerSettings(path, storage, env = process.env) {
   }
 
   async function view() {
-    const { llm, llmFallback, speech } = await load();
+    const { llm, llmFallback, speech, embedding } = await load();
     return {
       llm: {
         kind: llm.kind, baseUrl: llm.baseUrl, model: llm.model, hasKey: Boolean(llm.secret),
@@ -112,6 +115,10 @@ export function providerSettings(path, storage, env = process.env) {
         baseUrl: speech.baseUrl ?? '', model: speech.model ?? '',
         dictionary: Array.isArray(speech.dictionary) ? speech.dictionary : [],
       },
+      embedding: {
+        kind: embedding.kind, baseUrl: embedding.baseUrl ?? '', model: embedding.model ?? '',
+        hasKey: Boolean(embedding.secret),
+      },
     };
   }
 
@@ -125,6 +132,13 @@ export function providerSettings(path, storage, env = process.env) {
       ...llmFallback, local: llmFallback.kind === 'local', key: await secret(llmFallback),
     });
     return { ...primary, fallback };
+  }
+
+  async function resolveEmbedding() {
+    const { embedding } = await load();
+    if (embedding.kind !== 'openai') return null;
+    const config = embeddingConfig({ endpoint: embedding.baseUrl, model: embedding.model });
+    return { ...config, key: await secret(embedding) };
   }
 
   async function resolveSpeech() {
@@ -143,6 +157,7 @@ export function providerSettings(path, storage, env = process.env) {
     view,
     llm: resolveLlm,
     speech: resolveSpeech,
+    embedding: resolveEmbedding,
     async test(section, request = fetch) {
       if (section === 'llm') {
         const models = await providerModels(await resolveLlm(), request);
@@ -179,6 +194,18 @@ export function providerSettings(path, storage, env = process.env) {
               kind, baseUrl, model, backgroundModel, responseLanguage,
               ...(kind === 'cloud' ? { secret: key ? await protect(key) : existing } : {}),
             };
+          }
+        } else if (section === 'embedding' && ['none', 'openai'].includes(kind)) {
+          if (kind === 'none') next = { kind: 'none', baseUrl: '', model: '' };
+          else {
+            const baseUrl = field(values.baseUrl, 500);
+            const model = field(values.model, 150);
+            const key = field(values.key, 2_000);
+            const existing = current.embedding?.kind === 'openai' && current.embedding.baseUrl === baseUrl &&
+              current.embedding.model === model && current.embedding.secret;
+            if (!key && !existing) throw new Error('Isi API key endpoint embedding.');
+            embeddingConfig({ endpoint: baseUrl, model });
+            next = { kind: 'openai', baseUrl, model, secret: key ? await protect(key) : existing };
           }
         } else if (section === 'speech' && ['env', 'groq', 'deepgram', 'whisper', 'custom'].includes(kind)) {
           const dictionary = values?.dictionary !== undefined

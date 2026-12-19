@@ -1,17 +1,17 @@
 import { cloudJson } from './cloud.mjs';
 
 export function embeddingConfig({ endpoint, model } = {}) {
-  if (typeof model !== 'string' || !/^[\w./:-]{1,150}$/.test(model.trim()) || /\bcloud\b/i.test(model)) {
-    throw new Error('Masukkan nama model embedding lokal yang sudah diunduh di Ollama.');
+  if (typeof model !== 'string' || !/^[\w./:-]{1,150}$/.test(model.trim())) {
+    throw new Error('Masukkan ID model embedding, misalnya text-embedding-3-small.');
   }
-  const hint = 'Masukkan alamat Ollama lokal, misalnya http://127.0.0.1:11434.';
+  const hint = 'Gunakan URL HTTPS endpoint embedding OpenAI-compatible, atau loopback 127.0.0.1 untuk pengujian, tanpa kredensial, query, atau fragmen.';
   if (typeof endpoint !== 'string' || endpoint.length > 500) throw new Error(hint);
   let url;
   try { url = new URL(endpoint); } catch { throw new Error(hint); }
-  if (!['http:', 'https:'].includes(url.protocol) || !['127.0.0.1', '[::1]'].includes(url.hostname) ||
-      url.username || url.password || url.href.includes('?') || url.href.includes('#') ||
-      !['/', '/api/embed'].includes(url.pathname)) throw new Error(hint);
-  url.pathname = '/api/embed';
+  const loopback = ['127.0.0.1', '[::1]'].includes(url.hostname);
+  if (!((url.protocol === 'https:') || (url.protocol === 'http:' && loopback)) ||
+      url.username || url.password || url.search || url.hash) throw new Error(hint);
+  url.pathname = `${url.pathname.replace(/\/+$/, '').replace(/\/embeddings$/, '')}/embeddings`;
   return { endpoint: url.href, model: model.trim() };
 }
 
@@ -25,17 +25,22 @@ function vector(values) {
   return bytes;
 }
 
-async function embed(config, input, signal, request) {
+async function embed(config, input, signal, request, key = '') {
+  const rows = Array.isArray(input) ? input : [input];
+  const headers = { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) };
   const data = await cloudJson(config.endpoint, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: config.model, input, truncate: false }),
+    method: 'POST', headers,
+    body: JSON.stringify({ model: config.model, input: rows }),
     signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
-  }, 'Ollama lokal', request);
-  if (!Array.isArray(data?.embeddings) || data.embeddings.length !== input.length ||
-      data.embeddings.some(row => row?.length !== data.embeddings[0]?.length)) {
-    throw new Error('Model embedding tidak mengembalikan vektor yang sesuai.');
+  }, 'Embedding cloud', request);
+  const items = Array.isArray(data?.data) ? [...data.data] : null;
+  if (!items || items.length !== rows.length) throw new Error('Endpoint embedding tidak mengembalikan vektor yang sesuai.');
+  if (items.every(item => Number.isInteger(item?.index))) items.sort((a, b) => a.index - b.index);
+  const vectors = items.map(item => item?.embedding);
+  if (vectors.some(row => !Array.isArray(row) || row.length !== vectors[0]?.length)) {
+    throw new Error('Endpoint embedding tidak mengembalikan vektor yang sesuai.');
   }
-  return data.embeddings.map(vector);
+  return vectors.map(vector);
 }
 
 function passages(text, max) {
@@ -83,7 +88,7 @@ export async function searchLibrary(meetings, embeddings, query, folder) {
   return [...keyword, ...extra].slice(0, 100);
 }
 
-export function historyEmbeddings(meetings, publish, request = fetch) {
+export function historyEmbeddings(meetings, publish, request = fetch, getKey = async () => '') {
   let controller = new AbortController();
   let running;
   let error = '';
@@ -99,7 +104,8 @@ export function historyEmbeddings(meetings, publish, request = fetch) {
       const chunks = [];
       for (let i = 0; i < excerpts.length; i += 8) {
         const batch = excerpts.slice(i, i + 8);
-        const vectors = await embed(config, batch.map(excerpt => `${meeting.title}\n${excerpt}`), signal, request);
+        const key = await getKey();
+        const vectors = await embed(config, batch.map(excerpt => `${meeting.title}\n${excerpt}`), signal, request, key);
         if (signal.aborted) return;
         chunks.push(...batch.map((excerpt, index) => ({ excerpt, embedding: vectors[index] })));
       }
@@ -143,7 +149,8 @@ export function historyEmbeddings(meetings, publish, request = fetch) {
       const { signal } = controller;
       try {
         const query = previous && question.length < 70 ? `${previous.slice(0, 500)}\n${question}` : question;
-        const [embedding] = await embed(config, [query.slice(0, 1_100)], signal, request);
+        const key = await getKey();
+        const [embedding] = await embed(config, [query.slice(0, 1_100)], signal, request, key);
         return signal.aborted ? [] : meetings.semanticMatches(embedding);
       } catch {
         return [];

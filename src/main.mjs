@@ -61,7 +61,7 @@ async function openApp() {
   const recaps = recapQueue(meetings, providers.llm, publishRecap);
   const embeddings = historyEmbeddings(meetings, state => {
     if (!win.isDestroyed()) win.webContents.send('sela:history-index-update', state);
-  });
+  }, fetch, async () => (await providers.embedding())?.key ?? '');
   const mirror = createPhoneMirror({ state: meetings.active, action: mirrorAction });
   const google = googleCalendar(join(directory, 'calendar-google.bin'), safeStorage, url => shell.openExternal(url));
   const outlook = outlookCalendar(join(directory, 'calendar-outlook.bin'), safeStorage, url => shell.openExternal(url));
@@ -712,7 +712,17 @@ async function openApp() {
   handle('models', models);
   let askingHistory = false;
   handle('history-index-state', embeddings.status);
-  handle('history-index-configure', embeddings.configure);
+  handle('history-index-configure', async input => {
+    if (input === null) {
+      await providers.save('embedding', { kind: 'none' });
+      return embeddings.configure(null);
+    }
+    await providers.save('embedding', {
+      kind: 'openai', baseUrl: input?.endpoint, model: input?.model,
+      key: typeof input?.key === 'string' ? input.key : '',
+    });
+    return embeddings.configure({ endpoint: input.endpoint, model: input.model });
+  });
   handle('history-ask', async (question, previous) => {
     if (askingHistory) throw new Error('Tunggu jawaban riwayat yang sedang diproses.');
     askingHistory = true;
