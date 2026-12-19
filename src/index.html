@@ -508,6 +508,19 @@
           </form>
           <p id="history-index-state" role="status"></p>
           <p id="history-index-error" role="alert"></p>
+          <h4>Otomatisasi rapat</h4>
+          <label class="check"><input id="auto-end" type="checkbox" aria-describedby="auto-end-hint"> Akhiri rapat otomatis setelah 15 menit tanpa suara</label>
+          <p class="field-hint" id="auto-end-hint">Berlaku saat transkripsi aktif. Rapat berakhir dan rangkuman diproses seperti biasa.</p>
+          <p id="auto-end-status" role="status"></p>
+          <p id="auto-end-error" role="alert"></p>
+          <label class="check"><input id="call-detect" type="checkbox" aria-describedby="call-detect-hint"> Deteksi panggilan dan mulai rapat otomatis</label>
+          <p class="field-hint" id="call-detect-hint">Memeriksa jendela Zoom, Microsoft Teams, Webex, Slack, dan Google Meet di browser setiap beberapa detik. Saat panggilan terdeteksi, notifikasi muncul dan rapat mulai otomatis setelah 10 detik.</p>
+          <p id="call-detect-status" role="status"></p>
+          <p id="call-detect-error" role="alert"></p>
+          <label class="check"><input id="screen-snapshot" type="checkbox" aria-describedby="screen-snapshot-hint"> Snapshot layar bersama tiap 10 detik</label>
+          <p class="field-hint" id="screen-snapshot-hint">Saat rapat aktif, Sela mengambil gambar layar utama setiap 10 detik dan melampirkan snapshot terbaru ke pertanyaan manual. Memerlukan model vision. Snapshot tidak disimpan ke disk.</p>
+          <p id="screen-snapshot-status" role="status"></p>
+          <p id="screen-snapshot-error" role="alert"></p>
         </section>
         <section id="settings-appearance" aria-labelledby="settings-appearance-title" hidden>
           <h3 id="settings-appearance-title">Tampilan</h3>
@@ -568,7 +581,10 @@
           </form>
           <dl class="shortcuts">
             <div><dt>Sembunyikan panel saat panel aktif</dt><dd><kbd>Esc</kbd></dd></div>
+            <div><dt>Ajukan pertanyaan dari panel</dt><dd><kbd>Ctrl + Enter</kbd></dd></div>
             <div><dt>Ambil konteks saat Sela aktif</dt><dd><kbd id="coding-key">Ctrl + Y</kbd></dd></div>
+            <div><dt>Dikte pertanyaan ke clipboard</dt><dd><kbd>Ctrl + Shift + D</kbd></dd></div>
+            <div><dt>Buka atau tutup Notepad</dt><dd><kbd>Ctrl + Shift + N</kbd></dd></div>
           </dl>
           <p id="shortcut-status" role="status"></p>
           <p id="shortcut-error" role="alert"></p>
@@ -580,18 +596,6 @@
           <p class="field-hint" id="calendar-reminders-hint">Notifikasi desktop muncul selama Sela berjalan. Acara sepanjang hari tidak diingatkan.</p>
           <p id="calendar-reminders-status" role="status"></p>
           <p id="calendar-reminders-error" role="alert"></p>
-          <label class="check"><input id="auto-end" type="checkbox" aria-describedby="auto-end-hint"> Akhiri rapat otomatis setelah 15 menit tanpa suara</label>
-          <p class="field-hint" id="auto-end-hint">Berlaku saat transkripsi aktif. Rapat berakhir dan rangkuman diproses seperti biasa.</p>
-          <p id="auto-end-status" role="status"></p>
-          <p id="auto-end-error" role="alert"></p>
-          <label class="check"><input id="call-detect" type="checkbox" aria-describedby="call-detect-hint"> Deteksi panggilan dan mulai rapat otomatis</label>
-          <p class="field-hint" id="call-detect-hint">Memeriksa jendela Zoom, Microsoft Teams, Webex, Slack, dan Google Meet di browser setiap beberapa detik. Saat panggilan terdeteksi, notifikasi muncul dan rapat mulai otomatis setelah 10 detik.</p>
-          <p id="call-detect-status" role="status"></p>
-          <p id="call-detect-error" role="alert"></p>
-          <label class="check"><input id="screen-snapshot" type="checkbox" aria-describedby="screen-snapshot-hint"> Snapshot layar bersama tiap 10 detik</label>
-          <p class="field-hint" id="screen-snapshot-hint">Saat rapat aktif, Sela mengambil gambar layar utama setiap 10 detik dan melampirkan snapshot terbaru ke pertanyaan manual. Memerlukan model vision. Snapshot tidak disimpan ke disk.</p>
-          <p id="screen-snapshot-status" role="status"></p>
-          <p id="screen-snapshot-error" role="alert"></p>
           <div class="integration-row">
             <div><h4>Google Calendar</h4><p id="google-calendar-state" class="field-hint"></p></div>
             <div class="actions">

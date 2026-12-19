@@ -28,10 +28,9 @@ Sudah diimplementasikan dan diverifikasi pada putaran ini:
 
 Selisih yang masih terbuka setelah putaran ini:
 
-- Provider native (protokol asli Gemini/Claude/Groq LLM/DeepSeek/OpenRouter/NVIDIA dan login Codex); saat ini tersedia sebagai endpoint OpenAI-compatible/preset.
-- Daftar pintasan global lengkap ala Natively (di luar panel, tangkap konteks, dikte clipboard, dan Notepad).
 - Fitur stealth/penyamaran proses, mouse passthrough, dan stealth typing dipisahkan sebagai keputusan opt-in terpisah dan tidak diimplementasikan pada putaran ini.
-- Auto-updater, penandatanganan installer, dan dukungan macOS.
+- Auto-updater, penandatanganan installer, dan dukungan macOS berada di luar backlog sesuai arahan pengguna.
+- Protokol native Gemini/Claude dan login Codex tidak dikerjakan karena LLM dan speech sudah memakai endpoint OpenAI-compatible custom; preset provider tetap tersedia.
 
 | Area | Sudah berfungsi di Sela | Selisih yang masih terbuka |
 | --- | --- | --- |
