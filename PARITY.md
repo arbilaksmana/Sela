@@ -4,7 +4,7 @@ Target fungsional: [rilis Natively 3.3.0](https://github.com/Natively-AI-assista
 
 Sela tetap menggunakan nama, aset, dan implementasinya sendiri. [Lisensi Natively 3.3.0](https://github.com/Natively-AI-assistant/natively-cluely-ai-assistant/blob/v3.3.0/LICENSE) adalah lisensi source-available untuk penggunaan terbatas, bukan lisensi open-source permisif.
 
-**Pembaruan scope (arahan pengguna, 2026-12-19):** Sela mengejar paritas 1:1 penuh dengan Natively 3.3.0, termasuk fitur yang di Natively berada di paket Pro/berbayar, tanpa paywall di Sela. Batasan lama "Konektor berbagi OAuth/CRM berada di luar lingkup" dibatalkan; konektor OAuth/CRM dan MCP sekarang masuk backlog.
+**Pembaruan scope (arahan pengguna, 2026-12-19):** Sela mengejar paritas 1:1 penuh dengan Natively 3.3.0, termasuk fitur yang di Natively berada di paket Pro/berbayar, tanpa paywall di Sela. Batasan lama "Konektor berbagi OAuth/CRM berada di luar lingkup" dibatalkan; konektor OAuth/CRM dan MCP sekarang masuk backlog. **Arahan lanjutan hari yang sama:** OAuth/CRM, Gmail, Zapier, dan distribusi (auto-updater, signing) dikeluarkan dari backlog; embedding hanya lewat endpoint OpenAI-compatible; Whisper lokal tidak dikembangkan lebih lanjut; berbagi rapat selesai memakai Phone Mirror LAN, bukan tautan cloud.
 
 ## Status putaran in-place R1 (2026-12-19)
 
@@ -21,15 +21,13 @@ Sudah diimplementasikan dan diverifikasi pada putaran ini:
 - **Panduan setelan**: dialog daftar periksa kesiapan model, transkripsi, profil, dan rapat pertama (`src/setup-guide.mjs`, `src/guide-ui.mjs`).
 - **Skills**: impor file Markdown `SKILL.md` (frontmatter name/description) menjadi mode kustom dan panggil dengan `/nama` di awal pertanyaan (`src/skill-import.mjs`, `src/modes-ui.mjs`).
 - **Phone Mirror untuk rapat selesai**: halaman HP yang sudah dipasangkan dapat membuka daftar rapat selesai dan detail baca-saja (ringkasan, catatan, transkrip, tanya jawab) lewat token pairing yang dapat dicabut (`src/phone-mirror.mjs`, `src/phone.mjs`).
+- **Embedding OpenAI-compatible**: indeks semantik memakai endpoint `POST {base}/embeddings` dengan URL dasar HTTPS, ID model, dan API key tersimpan aman di `providers.json`; re-index otomatis hanya saat endpoint atau model berubah (`src/history-embeddings.mjs`, `src/provider-settings.mjs`).
 
 Selisih yang masih terbuka setelah putaran ini:
 
 - Provider native (protokol asli Gemini/Claude/Groq LLM/DeepSeek/OpenRouter/NVIDIA dan login Codex); saat ini tersedia sebagai endpoint OpenAI-compatible/preset.
-- Embedding memakai endpoint OpenAI-compatible (URL dasar HTTPS, ID model, API key tersimpan aman, `POST {base}/embeddings`, re-index otomatis); tidak ada pengelola model lokal atau reranker.
 - Jendela Notepad terpisah yang tidak mengambil fokus.
 - Deteksi aplikasi panggilan untuk mulai rapat otomatis dan snapshot layar bersama tiap 10 detik.
-- Konektor OAuth penuh Gmail/CRM (Affinity, HubSpot, Salesforce, Attio, Pipedrive, Clearbit) dan Zapier; baru Slack webhook, Notion, Webhook JSON, dan MCP server.
-- Tautan bagikan berbasis cloud/akun dan pengiriman Gmail langsung.
 - Daftar pintasan global lengkap ala Natively (di luar panel, tangkap konteks, dan dikte clipboard).
 - Fitur stealth/penyamaran proses, mouse passthrough, dan stealth typing dipisahkan sebagai keputusan opt-in terpisah dan tidak diimplementasikan pada putaran ini.
 - Auto-updater, penandatanganan installer, dan dukungan macOS.
