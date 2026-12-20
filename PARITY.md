@@ -1,6 +1,6 @@
-# Paritas Sela dengan Natively 3.3.0
+# Paritas Sela dengan Natively 3.3.x
 
-Target fungsional: [rilis Natively 3.3.0](https://github.com/Natively-AI-assistant/natively-cluely-ai-assistant/releases/tag/v3.3.0) di Windows. Tata letak launcher dan panel dibandingkan dengan [rekaman resmi Natively](https://heynatively.com/videos/natively-demo). Rekaman itu dibuat di macOS, jadi dipakai sebagai rujukan susunan dan interaksi, bukan sebagai baseline piksel Windows. Pengaturan Phone Mirror dibandingkan dengan [rekaman pengaturan resmi](https://heynatively.com/videos/companion-setup).
+Target fungsional: [rilis Natively 3.3.0](https://github.com/Natively-AI-assistant/natively-cluely-ai-assistant/releases/tag/v3.3.0) di Windows; delta [3.3.1](https://github.com/Natively-AI-assistant/natively-cluely-ai-assistant/releases/tag/v3.3.1) (2026-12-07) ditinjau pada 2026-12-20 dan dipetakan di bagian "Delta Natively 3.3.1". Tata letak launcher dan panel dibandingkan dengan [rekaman resmi Natively](https://heynatively.com/videos/natively-demo). Rekaman itu dibuat di macOS, jadi dipakai sebagai rujukan susunan dan interaksi, bukan sebagai baseline piksel Windows. Pengaturan Phone Mirror dibandingkan dengan [rekaman pengaturan resmi](https://heynatively.com/videos/companion-setup).
 
 Sela tetap menggunakan nama, aset, dan implementasinya sendiri. [Lisensi Natively 3.3.0](https://github.com/Natively-AI-assistant/natively-cluely-ai-assistant/blob/v3.3.0/LICENSE) adalah lisensi source-available untuk penggunaan terbatas, bukan lisensi open-source permisif.
 
@@ -25,6 +25,22 @@ Sudah diimplementasikan dan diverifikasi pada putaran ini:
 - **Notepad terpisah**: jendela Notepad `alwaysOnTop` yang dibuka lewat tombol ruang kerja atau `Ctrl+Shift+N` tanpa merebut fokus, tersinkron dua arah dengan catatan rapat utama dan ruang kerja (`src/notepad.html`, `src/notepad.mjs`, `src/main.mjs`).
 - **Deteksi panggilan otomatis**: sakelar di Pengaturan > Catatan rapat memeriksa jendela Zoom, Microsoft Teams, Webex, Slack, dan Google Meet di browser tiap 6 detik; notifikasi muncul dan rapat dibuka otomatis dengan panel setelah 10 detik, lalu berakhir otomatis 30 detik setelah jendela panggilan hilang (`src/call-detect.mjs`, `src/main.mjs`). Transkripsi hanya menyala otomatis lewat sakelar terpisah "Mulai transkripsi otomatis untuk rapat hasil deteksi" (bawaan mati); status "Merekam · Transkripsi aktif" terlihat di ruang kerja.
 - **Snapshot layar bersama**: sakelar opt-in mengambil gambar layar utama tiap 10 detik selama rapat aktif dan melampirkan snapshot terbaru ke pertanyaan manual sebagai gambar vision; snapshot hanya di memori, terpisah dari potongan layar manual, dan berhenti saat rapat berakhir. Indikator "Snapshot layar aktif" tampil di ruang kerja dan panel selama aktif (`src/screen-snapshots.mjs`, `src/main.mjs`).
+
+## Delta Natively 3.3.1 (ditinjau 2026-12-20)
+
+Sumber: catatan rilis dan CHANGELOG tag `v3.3.1`. Mayoritas perubahan 3.3.1 adalah bisnis lisensi/plan Natively yang tidak berlaku untuk Sela (tanpa paywall, BYOK penuh). Yang fungsional:
+
+| Perubahan 3.3.1 | Status di Sela |
+| --- | --- |
+| Profile Intelligence jalan di semua provider (fix "No reasoning model available") | Sudah setara sejak awal: profil memakai model pilihan apa pun yang kompatibel OpenAI |
+| Project Intel cukup dengan lisensi Pro (gating bisnis) | Sela sudah membangun brief repositori GitHub tanpa gating |
+| Unlimited plan, kartu harga, funnel telemetry, kartu review/survei | Tidak relevan: Sela tanpa plan, tanpa telemetry |
+| Keep running when closed (tutup launcher = sembunyikan, kembali via Toggle Visibility; hanya bila pintasan terdaftar) | **Gap baru**: Sela selalu quit saat jendela ditutup. Perlu sakelar "Tetap berjalan saat ditutup" + tray, dengan syarat pengaman yang sama (hanya aktif bila pintasan tampil/sembunyi terdaftar) |
+| Fix: screenshot rusak tidak menggagalkan jawaban; pertanyaan lisan tetap dijawab | Perlu audit jalur lampiran Sela: pastikan gambar gagal dibaca dilaporkan dan jawaban tetap berjalan tanpa gambar |
+| Fix: jawaban panel tidak melompat 6px saat streaming selesai | Perlu dicek pada panel Sela (tinggi konten saat stream berakhir) |
+| Fix Windows-only test hangs, Vite dev watch | Tidak berlaku (toolchain berbeda) |
+
+Dua fix terakhir dan "Keep running when closed" masuk backlog verifikasi/implementasi berikutnya; sisanya di luar scope.
 
 Selisih yang masih terbuka setelah putaran ini:
 
