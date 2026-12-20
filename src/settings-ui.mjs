@@ -563,6 +563,30 @@ export function initSettings(onModelSaved) {
     updateInputs();
   });
   $('llm-url').addEventListener('input', updateInputs);
+  $('llm-model-fetch').addEventListener('click', async () => {
+    const button = $('llm-model-fetch');
+    const status = $('llm-model-status');
+    button.disabled = true;
+    status.textContent = 'Memuat daftar model…';
+    try {
+      const kind = $('llm-kind').value;
+      const key = $('llm-key').value;
+      const storedKey = values?.llm.kind === kind && values.llm.hasKey &&
+        values.llm.baseUrl === $('llm-url').value.trim();
+      if (kind === 'cloud' && !key && !storedKey) throw new Error('Isi API key dulu, atau simpan key lalu muat ulang daftar.');
+      const names = await api.providerModels({
+        kind: kind === 'local' ? 'local' : 'cloud',
+        baseUrl: $('llm-url').value, model: $('llm-model').value, key,
+      });
+      $('llm-model-options').replaceChildren(...names.map(name => new Option(name, name)));
+      if (!$('llm-model').value && names.length) $('llm-model').value = names[0];
+      status.textContent = `${names.length} model tersedia. Klik kolom ID model untuk memilih, atau ketik sendiri.`;
+    } catch (error) {
+      status.textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+    } finally {
+      button.disabled = false;
+    }
+  });
   $('llm-fallback-kind').addEventListener('change', () => {
     const kind = $('llm-fallback-kind').value;
     if (kind !== values?.llm?.fallback?.kind) {

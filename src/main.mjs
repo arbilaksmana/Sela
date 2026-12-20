@@ -10,7 +10,7 @@ import { transcribeChunk } from './speech.mjs';
 import { projectBrief } from './projects.mjs';
 import { extractReference } from './documents.mjs';
 import { providerModels, providerSettings } from './provider-settings.mjs';
-import { withModel } from './cloud.mjs';
+import { modelConfig, withModel } from './cloud.mjs';
 import { openProfile, parseMatchScore, preparationQuestion } from './profile.mjs';
 import { createPhoneMirror } from './phone-mirror.mjs';
 import { quickActions } from './quick-actions.mjs';
@@ -812,6 +812,25 @@ async function openApp() {
   };
   handle('providers', providers.view);
   handle('test-provider', section => providers.test(section));
+  handle('provider-models', async input => {
+    const kind = input?.kind === 'local' ? 'local' : 'cloud';
+    const baseUrl = typeof input?.baseUrl === 'string' ? input.baseUrl : '';
+    let key = kind === 'local' ? '' : (typeof input?.key === 'string' ? input.key : '');
+    if (kind === 'cloud' && !key) {
+      try {
+        const saved = await providers.llm();
+        const candidate = modelConfig({ baseUrl, model: 'placeholder', local: false, key: 'stored' });
+        if (!saved.local && saved.endpoint === candidate.endpoint) key = saved.key;
+      } catch { /* Saved provider unavailable; fall through to validation error. */ }
+    }
+    const config = modelConfig({
+      baseUrl,
+      model: typeof input?.model === 'string' && input.model.trim() ? input.model.trim() : 'placeholder',
+      local: kind === 'local',
+      key,
+    });
+    return providerModels(config);
+  });
   handle('guide-status', async () => {
     let llm = false;
     try { await providers.llm(); llm = true; } catch { llm = false; }

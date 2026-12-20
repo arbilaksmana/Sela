@@ -250,6 +250,9 @@ try {
   assert.equal(await main.run("sela.providers().then(view => view.llm.fallback.model)"), 'backup-fixture');
   await main.click('#llm-test');
   await main.text('#llm-test-status', 'Terhubung');
+  await main.click('#llm-model-fetch');
+  await main.text('#llm-model-status', 'model tersedia');
+  assert.equal(await main.run("document.querySelectorAll('#llm-model-options option').length >= 2"), true, 'model picker populated from provider');
   await settingsReflow('Model jawaban');
   await main.click('[data-settings="recaps"]');
   await main.run(`document.querySelector('#custom-template-title').value = 'Rapat vendor';

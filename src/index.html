@@ -337,7 +337,12 @@
               <label for="llm-url">URL dasar</label>
               <input id="llm-url" type="url" maxlength="500" placeholder="https://api.openai.com/v1" spellcheck="false">
               <label for="llm-model">ID model</label>
-              <input id="llm-model" maxlength="200" spellcheck="false">
+              <input id="llm-model" maxlength="200" spellcheck="false" list="llm-model-options">
+              <datalist id="llm-model-options"></datalist>
+              <div class="actions">
+                <button id="llm-model-fetch" type="button">Muat daftar model</button>
+              </div>
+              <p id="llm-model-status" role="status"></p>
               <div id="llm-key-field">
                 <label for="llm-key">API key</label>
                 <input id="llm-key" type="password" maxlength="2000" autocomplete="off" aria-describedby="llm-key-hint">

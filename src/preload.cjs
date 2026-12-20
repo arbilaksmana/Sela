@@ -90,6 +90,7 @@ contextBridge.exposeInMainWorld('sela', {
   onModeOptions: handler => { ipcRenderer.on('sela:mode-options-changed', () => handler()); },
   providers: () => invoke('providers'),
   testProvider: section => invoke('test-provider', section),
+  providerModels: input => invoke('provider-models', input),
   saveProvider: (section, values) => invoke('save-provider', section, values),
   guideStatus: () => invoke('guide-status'),
   openSettings: section => invoke('open-settings', section),
