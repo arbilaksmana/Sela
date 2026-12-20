@@ -53,11 +53,14 @@ $('phone-show').addEventListener('click', () => void run(async () => {
   $('phone-show').setAttribute('aria-expanded', 'true');
 }));
 $('phone-address').addEventListener('change', hideCode);
-$('phone-reset').addEventListener('click', () => void run(async () => {
-  hideCode();
-  render(await api.resetPhone());
-  $('phone-status').textContent = 'Tautan lama dicabut. Pindai kode baru untuk terhubung lagi.';
-}));
+$('phone-reset').addEventListener('click', () => {
+  if (!confirm('Reset pairing Phone Mirror? Semua ponsel yang terhubung terputus dan perlu memindai kode baru.')) return;
+  void run(async () => {
+    hideCode();
+    render(await api.resetPhone());
+    $('phone-status').textContent = 'Tautan lama dicabut. Pindai kode baru untuk terhubung lagi.';
+  });
+});
 $('phone-copy').addEventListener('click', () => void run(async () => {
   await navigator.clipboard.writeText($('phone-link').value);
   $('phone-status').textContent = 'Tautan disalin.';

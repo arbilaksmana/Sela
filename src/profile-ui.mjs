@@ -69,8 +69,10 @@ function render(state) {
     const drop = document.createElement('button');
     drop.type = 'button';
     drop.textContent = 'Hapus';
+    drop.className = 'danger-button';
     drop.setAttribute('aria-label', `Hapus riwayat ${label} ${when}`);
     drop.addEventListener('click', async () => {
+      if (!confirm(`Hapus hasil persiapan "${label}"? Hasil yang dihapus tidak dapat dikembalikan.`)) return;
       const removed = await run('Menghapus riwayat persiapan...', () => api.removeProfilePreparation(entry.id));
       if (removed) ($('prep-history').querySelector('button') ?? $('prep-context')).focus();
       else drop.focus();
@@ -85,6 +87,7 @@ function render(state) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = 'Hapus';
+    button.className = 'danger-button';
     button.setAttribute('aria-label', `Hapus ${source.name}`);
     button.addEventListener('click', async () => {
       if (!confirm(`Hapus "${source.name}" dari profil?`)) return;

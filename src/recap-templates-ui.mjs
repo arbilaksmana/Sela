@@ -16,9 +16,11 @@ function render(templates) {
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.textContent = 'Hapus';
+    remove.className = 'danger-button';
     remove.setAttribute('aria-label', `Hapus templat ${template.title}`);
     remove.addEventListener('click', async () => {
       if (busy) return;
+      if (!confirm(`Hapus templat "${template.title}"? Rapat yang memakainya kembali ke templat Umum.`)) return;
       busy = true;
       remove.disabled = true;
       status.textContent = 'Menghapus templat...';

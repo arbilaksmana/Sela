@@ -22,6 +22,7 @@ function render(item, reset = true) {
     name.textContent = file.name;
     const remove = document.createElement('button');
     remove.textContent = 'Lepas';
+    remove.className = 'danger-button';
     remove.setAttribute('aria-label', `Lepas ${file.name}`);
     remove.addEventListener('click', () => {
       if (!confirm(`Lepas "${file.name}" dari mode ini?`)) return;

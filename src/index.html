@@ -454,7 +454,7 @@
             <textarea id="custom-mode-prompt" rows="4" maxlength="4000" required></textarea>
             <div class="actions">
               <button class="primary">Simpan mode</button>
-              <button id="custom-mode-remove" type="button" hidden>Hapus mode</button>
+              <button id="custom-mode-remove" type="button" class="danger-button" hidden>Hapus mode</button>
             </div>
           </form>
           <form id="mode-references" hidden>
@@ -671,7 +671,7 @@
             <select id="phone-address"></select>
             <div class="actions">
               <button id="phone-show" type="button" aria-expanded="false" aria-controls="phone-details">Tampilkan kode</button>
-              <button id="phone-reset" type="button">Reset pairing</button>
+              <button id="phone-reset" type="button" class="danger-button">Reset pairing</button>
             </div>
             <div id="phone-details" class="phone-pairing-card" hidden>
               <img id="phone-qr" width="192" height="192" alt="Kode QR pairing Phone Mirror">
@@ -694,7 +694,7 @@
           <div id="browser-controls" hidden>
             <div class="actions">
               <button id="browser-pair" type="button">Buat kode pairing</button>
-              <button id="browser-reset" type="button">Reset pairing browser</button>
+              <button id="browser-reset" type="button" class="danger-button">Reset pairing browser</button>
             </div>
             <div id="browser-code-area" hidden>
               <label for="browser-code">Kode sekali pakai · berlaku 2 menit</label>
@@ -731,7 +731,7 @@
             <div class="row"><input id="mcp-url" readonly><button id="mcp-copy-url" type="button">Salin URL</button></div>
             <label for="mcp-token">Token</label>
             <div class="row"><input id="mcp-token" readonly><button id="mcp-copy-token" type="button">Salin token</button></div>
-            <div class="actions"><button id="mcp-rotate" type="button">Ganti token</button></div>
+            <div class="actions"><button id="mcp-rotate" type="button" class="danger-button">Ganti token</button></div>
           </div>
           <p id="mcp-status" role="status"></p>
           <p id="mcp-error" role="alert"></p>

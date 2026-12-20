@@ -336,8 +336,10 @@ export function initSettings(onModelSaved) {
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.textContent = 'Hapus';
+      remove.className = 'danger-button';
       remove.setAttribute('aria-label', `Hapus tombol ${action.label}`);
       remove.addEventListener('click', async () => {
+        if (!confirm(`Hapus tombol "${action.label}" dari panel?`)) return;
         $('overlay-action-error').textContent = '';
         try {
           renderOverlayActions(await api.removeOverlayAction(action.id));
@@ -494,6 +496,7 @@ export function initSettings(onModelSaved) {
     catch (error) { showMcpError(error); }
   });
   $('mcp-rotate').addEventListener('click', async () => {
+    if (!confirm('Ganti token MCP? Klien yang memakai token lama berhenti terhubung sampai diperbarui.')) return;
     $('mcp-error').textContent = '';
     try {
       await api.rotateMcp();

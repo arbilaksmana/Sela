@@ -54,11 +54,14 @@ $('browser-copy').addEventListener('click', () => void run(async () => {
   await navigator.clipboard.writeText($('browser-code').value);
   $('browser-status').textContent = 'Kode disalin. Tempel di popup ekstensi.';
 }));
-$('browser-reset').addEventListener('click', () => void run(async () => {
-  hideCode();
-  render(await api.resetBrowser());
-  $('browser-status').textContent = 'Akses browser dicabut.';
-}));
+$('browser-reset').addEventListener('click', () => {
+  if (!confirm('Reset pairing browser? Ekstensi yang terhubung terputus dan perlu kode pairing baru.')) return;
+  void run(async () => {
+    hideCode();
+    render(await api.resetBrowser());
+    $('browser-status').textContent = 'Akses browser dicabut.';
+  });
+});
 api.onBrowserPair(() => {
   const focused = $('browser-code-area').contains(document.activeElement);
   hideCode();
