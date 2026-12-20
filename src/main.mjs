@@ -61,7 +61,10 @@ async function openApp() {
   const profile = openProfile(join(directory, 'profile.sqlite'));
   const modes = openModes(join(directory, 'modes.sqlite'));
   const providers = providerSettings(join(directory, 'providers.json'), safeStorage);
-  if (meetings.embedConfig() && !(await providers.embedding())) meetings.configureEmbeddings(null);
+  if (meetings.embedConfig()) {
+    try { if (!(await providers.embedding())) meetings.configureEmbeddings(null); }
+    catch { meetings.configureEmbeddings(null); }
+  }
   const recaps = recapQueue(meetings, providers.llm, publishRecap);
   const embeddings = historyEmbeddings(meetings, state => {
     if (!win.isDestroyed()) win.webContents.send('sela:history-index-update', state);
@@ -143,7 +146,7 @@ async function openApp() {
     void endMeeting(active.id).catch(error => console.error('Akhiri rapat otomatis gagal:', error.message));
   }, 60_000);
   autoEndTimer.unref?.();
-  function startDetectedCall(pending) {
+  async function startDetectedCall(pending) {
     if (callPending !== pending) return;
     clearTimeout(pending.timer);
     callPending = undefined;
@@ -151,8 +154,8 @@ async function openApp() {
     const id = start(`Rapat ${pending.call.label}`, undefined, false);
     callAutoStartedId = id;
     callAbsentSince = undefined;
-    if (!win.isDestroyed()) win.webContents.send('sela:show-active', id);
-    void openOverlay(true).catch(() => {});
+    try { await openOverlay(true); } catch { showWorkspace(); }
+    if (!win.isDestroyed()) win.webContents.send('sela:show-active', id, 'auto-call');
   }
   function handleDetectedCall(call) {
     const active = meetings.active();
@@ -184,10 +187,10 @@ async function openApp() {
         title: `Rapat ${call.label} terdeteksi`,
         body: 'Sela mulai mencatat dalam 10 detik. Klik untuk mulai sekarang.',
       });
-      note.on('click', () => startDetectedCall(pending));
+      note.on('click', () => { void startDetectedCall(pending); });
       note.show();
     } catch { /* Notification may be unavailable. */ }
-    pending.timer = setTimeout(() => startDetectedCall(pending), 10_000);
+    pending.timer = setTimeout(() => { void startDetectedCall(pending).catch(() => {}); }, 10_000);
   }
   const callTimer = setInterval(() => {
     if (callPolling || !meetings.callDetectEnabled()) return;
@@ -384,6 +387,7 @@ async function openApp() {
     shortcuts.activate();
     if (meetings.screenSnapshotEnabled()) snapshots.start(id);
     publishNotepad();
+    publishOverlayUi();
     return id;
   }
   handle('start', (title, matchCalendar, notepad) => {
@@ -399,6 +403,7 @@ async function openApp() {
     embeddings.start();
     if (meetings.screenSnapshotEnabled()) snapshots.start(id);
     publishNotepad();
+    publishOverlayUi();
     return id;
   });
   async function selectCalendarFile(title, filter, limit) {
@@ -497,6 +502,7 @@ async function openApp() {
     const active = meetings.active();
     if (value && active) snapshots.start(active.id);
     if (!value) snapshots.stop();
+    publishOverlayUi();
     return value;
   });
   handle('calendar-reminders-setting', meetings.calendarRemindersEnabled);
@@ -561,6 +567,7 @@ async function openApp() {
     if (overlay && !overlay.isDestroyed() && overlay.webContents.mainFrame?.url === overlayPage.href) {
       overlay.webContents.send('sela:overlay-ui-update', {
         opacity: meetings.overlayOpacity(), actions: meetings.overlayActions(),
+        snapshot: meetings.screenSnapshotEnabled() && Boolean(meetings.active()),
       });
     }
   }
@@ -601,6 +608,7 @@ async function openApp() {
     processRecaps();
     embeddings.start();
     publishNotepad();
+    publishOverlayUi();
   }
   handle('end', endMeeting);
   async function autoNameSpeakers(id) {
@@ -1038,7 +1046,10 @@ async function openApp() {
   }, 'notepad');
   handle('overlay-open', () => openOverlay(true));
   handle('overlay-state', meetings.active, 'overlay');
-  handle('overlay-ui', () => ({ opacity: meetings.overlayOpacity(), actions: meetings.overlayActions() }), 'overlay');
+  handle('overlay-ui', () => ({
+    opacity: meetings.overlayOpacity(), actions: meetings.overlayActions(),
+    snapshot: meetings.screenSnapshotEnabled() && Boolean(meetings.active()),
+  }), 'overlay');
   handle('overlay-size', (height, collapsed) => {
     if (!Number.isSafeInteger(height)) return;
     const bounds = overlay.getBounds();

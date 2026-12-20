@@ -190,6 +190,15 @@ export function initSettings(onModelSaved) {
       callDetect.disabled = false;
     }
   });
+  const autoTranscribe = $('auto-transcribe');
+  autoTranscribe.checked = localStorage.getItem('sela-auto-transcribe') === '1';
+  autoTranscribe.addEventListener('change', () => {
+    if (autoTranscribe.checked) localStorage.setItem('sela-auto-transcribe', '1');
+    else localStorage.removeItem('sela-auto-transcribe');
+    $('auto-transcribe-status').textContent = autoTranscribe.checked
+      ? 'Rapat hasil deteksi panggilan akan mulai transkripsi otomatis.'
+      : 'Transkripsi otomatis dimatikan.';
+  });
   const screenSnapshot = $('screen-snapshot');
   screenSnapshot.disabled = true;
   function showSnapshotError(error) {
@@ -208,6 +217,7 @@ export function initSettings(onModelSaved) {
       $('screen-snapshot-status').textContent = enabled
         ? 'Snapshot layar utama diambil setiap 10 detik selama rapat aktif.'
         : 'Snapshot layar dimatikan.';
+      document.dispatchEvent(new CustomEvent('sela-snapshot-changed', { detail: enabled }));
     } catch (error) {
       screenSnapshot.checked = !enabled;
       showSnapshotError(error);

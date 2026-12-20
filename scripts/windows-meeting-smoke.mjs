@@ -288,6 +288,18 @@ try {
     document.querySelector('#history-index-form').requestSubmit()`);
   await main.text('#history-index-state', 'Indeks embedding: 0 dari 0');
   assert.equal(await main.run("sela.providers().then(view => view.embedding.hasKey && view.embedding.model === 'fixture-embed' && !JSON.stringify(view).includes('fixture-embed-key'))"), true);
+  await main.click('#screen-snapshot');
+  await main.text('#screen-snapshot-status', 'setiap 10 detik');
+  assert.equal(await main.run("sela.screenSnapshotEnabled()"), true);
+  await main.click('#screen-snapshot');
+  await main.text('#screen-snapshot-status', 'dimatikan');
+  assert.equal(await main.run("sela.screenSnapshotEnabled()"), false);
+  await main.click('#auto-transcribe');
+  await main.text('#auto-transcribe-status', 'transkripsi otomatis');
+  assert.equal(await main.run("localStorage.getItem('sela-auto-transcribe')"), '1');
+  await main.click('#auto-transcribe');
+  await main.text('#auto-transcribe-status', 'dimatikan');
+  assert.equal(await main.run("localStorage.getItem('sela-auto-transcribe')"), null);
   await main.click('[data-settings="speech"]');
   await main.run(`document.querySelector('#speech-kind').value = 'custom';
     document.querySelector('#speech-kind').dispatchEvent(new Event('change'));

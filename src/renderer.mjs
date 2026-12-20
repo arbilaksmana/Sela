@@ -269,6 +269,7 @@ function renderLiveRecap() {
 
 function show(meeting) {
   current = meeting;
+  renderSnapshotState();
   $('answer-preview').hidden = true;
   $('answer-preview').textContent = '';
   if (!meeting) refreshSpeakers();
@@ -515,8 +516,20 @@ $('capture-toggle').addEventListener('click', operation('Menyiapkan audio…', a
   }
   if (captureFailure) return stopTranscription();
   $('capture-toggle').textContent = 'Hentikan transkripsi';
-  $('capture-state').textContent = 'Transkripsi aktif.';
+  $('capture-state').textContent = 'Merekam · Transkripsi aktif.';
 }));
+let snapshotEnabled = false;
+function renderSnapshotState() {
+  $('snapshot-state').hidden = !(current && !current.ended_at && snapshotEnabled);
+}
+void api.screenSnapshotEnabled().then(enabled => {
+  snapshotEnabled = Boolean(enabled);
+  renderSnapshotState();
+}).catch(() => {});
+document.addEventListener('sela-snapshot-changed', event => {
+  snapshotEnabled = event.detail === true;
+  renderSnapshotState();
+});
 
 const notesInput = $('notes');
 const slashMenu = $('notes-slash');
@@ -874,6 +887,17 @@ $('follow-up').addEventListener('click', event => {
 });
 
 const micDeviceKey = 'sela-microphone-device';
+const autoTranscribeKey = 'sela-auto-transcribe';
+async function maybeAutoTranscribe() {
+  if (localStorage.getItem(autoTranscribeKey) !== '1') return;
+  if (!current || capture || running) return;
+  if (!$('microphone').checked && !$('system').checked) {
+    status('Transkripsi otomatis dilewati: mikrofon dan audio sistem tidak aktif.');
+    return;
+  }
+  try { await api.openOverlay(); } catch { /* Panel bisa dibuka manual. */ }
+  $('capture-toggle').click();
+}
 async function refreshMicrophones() {
   const select = $('microphone-device');
   const devices = await navigator.mediaDevices?.enumerateDevices?.().catch(() => []) ?? [];
@@ -973,6 +997,7 @@ api.onShowActive((id, action) => {
   if (!id) return;
   if (current?.id === id) {
     if (action === 'screen') openScreen(id);
+    else if (action === 'auto-call') maybeAutoTranscribe();
     return;
   }
   void operation('Membuka catatan rapat…', async () => {
@@ -980,6 +1005,7 @@ api.onShowActive((id, action) => {
     show(await api.get(id));
     $('meeting-title').focus();
     if (action === 'screen') openScreen(id);
+    else if (action === 'auto-call') maybeAutoTranscribe();
   })();
 });
 

@@ -112,6 +112,7 @@
           <p>Minta izin peserta sebelum memulai. Audio diproses oleh penyedia transkripsi pilihan Anda. Sela menyimpan teks transkrip.</p>
           <button id="capture-toggle" type="button">Mulai transkripsi</button>
           <output id="capture-state" role="status"></output>
+          <output id="snapshot-state" role="status" hidden>Snapshot layar aktif: layar utama diambil tiap 10 detik selama rapat ini.</output>
         </fieldset>
         <section id="meeting-recap" aria-labelledby="meeting-recap-title" hidden>
           <div class="recap-header">
@@ -514,7 +515,12 @@
           <p id="auto-end-status" role="status"></p>
           <p id="auto-end-error" role="alert"></p>
           <label class="check"><input id="call-detect" type="checkbox" aria-describedby="call-detect-hint"> Deteksi panggilan dan mulai rapat otomatis</label>
-          <p class="field-hint" id="call-detect-hint">Memeriksa jendela Zoom, Microsoft Teams, Webex, Slack, dan Google Meet di browser setiap beberapa detik. Saat panggilan terdeteksi, notifikasi muncul dan rapat mulai otomatis setelah 10 detik.</p>
+          <p class="field-hint" id="call-detect-hint">Memeriksa jendela Zoom, Microsoft Teams, Webex, Slack, dan Google Meet di browser setiap beberapa detik. Saat panggilan terdeteksi, notifikasi muncul dan rapat dibuka otomatis setelah 10 detik. Transkripsi tidak menyala sendiri; mulai dari tombol Mulai transkripsi atau pilihan di bawah.</p>
+          <label class="check"><input id="auto-transcribe" type="checkbox" aria-describedby="auto-transcribe-hint"> Mulai transkripsi otomatis untuk rapat hasil deteksi</label>
+          <p class="field-hint" id="auto-transcribe-hint">Hanya untuk rapat yang dibuka otomatis oleh deteksi panggilan. Mikrofon dan audio sistem menyala sesuai pilihan perangkat yang tersimpan. Status transkripsi tetap terlihat di ruang kerja.</p>
+          <p class="field-hint">Saat snapshot layar aktif, indikator "Snapshot layar aktif" muncul di ruang kerja dan panel selama rapat berjalan.</p>
+          <p id="auto-transcribe-status" role="status"></p>
+          <p id="auto-transcribe-error" role="alert"></p>
           <p id="call-detect-status" role="status"></p>
           <p id="call-detect-error" role="alert"></p>
           <label class="check"><input id="screen-snapshot" type="checkbox" aria-describedby="screen-snapshot-hint"> Snapshot layar bersama tiap 10 detik</label>

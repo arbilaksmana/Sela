@@ -22,11 +22,12 @@ let displayedSources = '';
 let dictation;
 let dictationTimer;
 let transcribingDictation = false;
-let overlayUi = { opacity: 72, actions: [] };
+let overlayUi = { opacity: 72, actions: [], snapshot: false };
 function applyOverlayUi(next) {
   if (!next || typeof next !== 'object') return;
   const opacity = Number.isInteger(next.opacity) ? Math.max(30, Math.min(100, next.opacity)) : overlayUi.opacity;
-  overlayUi = { opacity, actions: Array.isArray(next.actions) ? next.actions : [] };
+  overlayUi = { opacity, actions: Array.isArray(next.actions) ? next.actions : [], snapshot: next.snapshot === true };
+  $('snapshot-state').hidden = !overlayUi.snapshot;
   document.documentElement.style.setProperty('--overlay-opacity', String(opacity / 100));
   const container = $('custom-actions');
   container.replaceChildren(...overlayUi.actions.map(action => {

@@ -13,7 +13,12 @@ test('call detection recognizes meeting windows and ignores ordinary app windows
   });
   assert.deepEqual(detectCallApp([{ name: 'slack', title: 'Huddle with Nina' }]).app, 'slack');
   assert.deepEqual(detectCallApp([{ name: 'Teams', title: 'Meeting | Microsoft Teams' }]).app, 'teams');
-  assert.equal(detectCallApp([{ name: 'Teams', title: 'Chat | Microsoft Teams' }]), null);
+  assert.deepEqual(detectCallApp([{ name: 'ms-teams', title: 'Weekly sync | Microsoft Teams' }]).app, 'teams');
+  for (const title of ['Chat | Microsoft Teams', 'Calendar | Microsoft Teams', 'Activity | Microsoft Teams', 'Teams']) {
+    assert.equal(detectCallApp([{ name: 'Teams', title }]), null);
+  }
+  assert.equal(detectCallApp([{ name: 'CiscoCollabHost', title: 'Webex' }]), null);
+  assert.equal(detectCallApp([{ name: 'CiscoCollabHost', title: 'Webex Meeting' }]).app, 'webex');
   assert.equal(detectCallApp([{ name: 'slack', title: 'general - Sela - Slack' }]), null);
 });
 
