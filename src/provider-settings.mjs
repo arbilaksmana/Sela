@@ -105,6 +105,7 @@ export function providerSettings(path, storage, env = process.env) {
       llm: {
         kind: llm.kind, baseUrl: llm.baseUrl, model: llm.model, hasKey: Boolean(llm.secret),
         backgroundModel: llm.backgroundModel ?? '', responseLanguage: llm.responseLanguage ?? 'auto',
+        envReady: Boolean(env.SELA_LLM_BASE_URL?.trim() && env.SELA_LLM_MODEL?.trim() && env.SELA_LLM_API_KEY?.trim()),
         fallback: {
           kind: llmFallback.kind, baseUrl: llmFallback.baseUrl,
           model: llmFallback.model, hasKey: Boolean(llmFallback.secret),
@@ -114,6 +115,8 @@ export function providerSettings(path, storage, env = process.env) {
         kind: speech.kind, hasKey: Boolean(speech.secret), endpoint: speech.endpoint ?? '',
         baseUrl: speech.baseUrl ?? '', model: speech.model ?? '',
         dictionary: Array.isArray(speech.dictionary) ? speech.dictionary : [],
+        envReady: Boolean((env.SELA_SPEECH_PROVIDER?.trim() || 'groq') === 'deepgram'
+          ? env.DEEPGRAM_API_KEY?.trim() : env.GROQ_API_KEY?.trim()),
       },
       embedding: {
         kind: embedding.kind, baseUrl: embedding.baseUrl ?? '', model: embedding.model ?? '',
@@ -183,7 +186,7 @@ export function providerSettings(path, storage, env = process.env) {
             throw new Error('Pilih bahasa jawaban yang tersedia.');
           }
           const responseLanguage = values?.responseLanguage ?? current.llm.responseLanguage ?? 'auto';
-          if (kind === 'env') next = { ...defaults.llm, backgroundModel, responseLanguage };
+          if (kind === 'env') next = { ...defaults.llm, kind: 'env', backgroundModel, responseLanguage };
           else {
             const baseUrl = field(values.baseUrl, 500);
             const model = field(values.model, 200);
@@ -210,7 +213,7 @@ export function providerSettings(path, storage, env = process.env) {
         } else if (section === 'speech' && ['env', 'groq', 'deepgram', 'whisper', 'custom'].includes(kind)) {
           const dictionary = values?.dictionary !== undefined
             ? parseDictionary(values.dictionary) : (current.speech.dictionary ?? []);
-          if (kind === 'env') next = { ...defaults.speech, dictionary };
+          if (kind === 'env') next = { ...defaults.speech, kind: 'env', dictionary };
           else if (kind === 'whisper') next = { kind, endpoint: whisperEndpoint(field(values.endpoint, 500)), dictionary };
           else if (kind === 'custom') {
             const baseUrl = field(values.baseUrl, 500);

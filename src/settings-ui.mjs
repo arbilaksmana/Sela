@@ -54,7 +54,7 @@ function updateInputs() {
 
 function showSettings(next) {
   values = next;
-  $('llm-kind').value = next.llm.kind;
+  $('llm-kind').value = next.llm.kind === 'env' && !next.llm.envReady ? 'cloud' : next.llm.kind;
   $('llm-url').value = next.llm.baseUrl;
   $('llm-preset').value = [...$('llm-preset').options].some(option => option.value === next.llm.baseUrl)
     ? next.llm.baseUrl : '';
@@ -66,7 +66,7 @@ function showSettings(next) {
   $('llm-fallback-url').value = next.llm.fallback?.baseUrl ?? '';
   $('llm-fallback-model').value = next.llm.fallback?.model ?? '';
   $('llm-fallback-key').value = '';
-  $('speech-kind').value = next.speech.kind;
+  $('speech-kind').value = next.speech.kind === 'env' && !next.speech.envReady ? 'groq' : next.speech.kind;
   $('speech-endpoint').value = next.speech.endpoint ?? '';
   $('speech-base-url').value = next.speech.baseUrl ?? '';
   $('speech-model').value = next.speech.model ?? '';

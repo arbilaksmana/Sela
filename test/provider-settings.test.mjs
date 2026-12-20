@@ -208,6 +208,46 @@ test('custom cloud speech stores its key safely, reuses it for the same endpoint
   }
 });
 
+test('fresh profile defaults to in-app forms; env round-trips and envReady reflects variables', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sela-providers-env-'));
+  const path = join(dir, 'providers.json');
+  const storage = {
+    isAsyncEncryptionAvailable: async () => true,
+    getSelectedStorageBackend: () => 'test',
+    encryptStringAsync: async value => Buffer.from(value).reverse(),
+    decryptStringAsync: async buffer => ({ result: Buffer.from(buffer).reverse().toString() }),
+  };
+  try {
+    const fresh = providerSettings(path, storage, {});
+    const view = await fresh.view();
+    assert.equal(view.llm.kind, 'cloud');
+    assert.equal(view.speech.kind, 'groq');
+    assert.equal(view.llm.envReady, false);
+    assert.equal(view.speech.envReady, false);
+    await fresh.save('llm', { kind: 'env' });
+    await fresh.save('speech', { kind: 'env', dictionary: 'Nina' });
+    const saved = await fresh.view();
+    assert.equal(saved.llm.kind, 'env');
+    assert.equal(saved.speech.kind, 'env');
+    const reloaded = providerSettings(path, storage, {
+      SELA_LLM_BASE_URL: 'https://env.example/v1', SELA_LLM_MODEL: 'env-model', SELA_LLM_API_KEY: 'env-key',
+      GROQ_API_KEY: 'env-groq',
+    });
+    const ready = await reloaded.view();
+    assert.equal(ready.llm.envReady, true);
+    assert.equal(ready.speech.envReady, true);
+    assert.equal((await reloaded.llm()).model, 'env-model');
+    assert.equal((await reloaded.speech()).provider, 'groq');
+    const missing = providerSettings(path, storage, {});
+    const notReady = await missing.view();
+    assert.equal(notReady.llm.kind, 'env');
+    assert.equal(notReady.llm.envReady, false);
+    assert.equal(notReady.speech.envReady, false);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('embedding provider stores its key encrypted and resolves an OpenAI-compatible endpoint', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'sela-providers-embedding-'));
   const path = join(dir, 'providers.json');
