@@ -332,6 +332,11 @@ async function openApp() {
     }
     publishNotepad();
   }
+  function publishRecording(label) {
+    if (overlay && !overlay.isDestroyed() && overlay.webContents.mainFrame?.url === overlayPage.href) {
+      overlay.webContents.send('sela:overlay-recording', label ?? '');
+    }
+  }
   function publishCapture(id) {
     const meta = browserCapture.describe(id);
     if (!win.isDestroyed()) win.webContents.send('sela:capture-update', id, meta);
@@ -497,6 +502,13 @@ async function openApp() {
     return value;
   });
   handle('screen-snapshot-setting', meetings.screenSnapshotEnabled);
+  if (process.env.SELA_SMOKE) {
+    handle('smoke-auto-call', id => {
+      if (!meetings.isActive(id)) throw new Error('Rapat uji tidak aktif.');
+      win.webContents.send('sela:show-active', id, 'auto-call');
+      return true;
+    });
+  }
   handle('screen-snapshot-enable', enabled => {
     const value = meetings.setScreenSnapshotEnabled(enabled);
     const active = meetings.active();
@@ -635,6 +647,7 @@ async function openApp() {
     finally {
       if (liveAudio === audio) liveAudio = undefined;
       if (audioQuestion?.id === id) audioQuestion = undefined;
+      publishRecording('');
     }
     if (autoName && meetings.autoSpeakerNamesEnabled() && meetings.isActive(id)) {
       try { await autoNameSpeakers(id); }
@@ -661,7 +674,7 @@ async function openApp() {
       transcript, attendees: meeting.calendar?.attendees ?? [], title: meeting.title, config,
     });
   });
-  handle('speech-start', async (id, separate, system) => {
+  handle('speech-start', async (id, separate, system, label) => {
     lastActivity = Date.now();
     if (typeof separate !== 'boolean' || typeof system !== 'boolean' || (separate && !system) ||
         !meetings.isActive(id) || liveAudio) throw new Error('Transkripsi hanya tersedia untuk satu rapat aktif.');
@@ -671,6 +684,7 @@ async function openApp() {
       if (liveAudio !== audio || !meetings.isActive(id)) throw new Error('Transkripsi dibatalkan.');
       audio.config = config;
       if (separate && config.provider !== 'deepgram') throw new Error('Pemisahan pembicara audio sistem memerlukan Deepgram di Pengaturan.');
+      publishRecording(typeof label === 'string' ? label.slice(0, 80) : '');
       if (!system || config.provider !== 'deepgram') return false;
       const number = separate ? numberSpeakers(meetings.get(id).transcript) : undefined;
       audio.stream = liveSpeech(config.key, lines => {
@@ -686,7 +700,7 @@ async function openApp() {
       await audio.stream.ready;
       return true;
     } catch (error) {
-      if (liveAudio === audio) liveAudio = undefined;
+      if (liveAudio === audio) { liveAudio = undefined; publishRecording(''); }
       throw error;
     }
   });

@@ -20,6 +20,10 @@ test('call detection recognizes meeting windows and ignores ordinary app windows
   assert.equal(detectCallApp([{ name: 'CiscoCollabHost', title: 'Webex' }]), null);
   assert.equal(detectCallApp([{ name: 'CiscoCollabHost', title: 'Webex Meeting' }]).app, 'webex');
   assert.equal(detectCallApp([{ name: 'slack', title: 'general - Sela - Slack' }]), null);
+  assert.equal(detectCallApp([{ name: 'Zoom', title: 'Meetings' }]), null);
+  assert.equal(detectCallApp([{ name: 'Zoom', title: 'Zoom' }]), null);
+  assert.equal(detectCallApp([{ name: 'chrome', title: 'Let us meet tomorrow - Google Chrome' }]), null);
+  assert.equal(detectCallApp([{ name: 'chrome', title: 'Meeting notes - Google Chrome' }]), null);
 });
 
 test('Windows process list JSON parses single objects and filters empty titles', () => {

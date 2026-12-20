@@ -319,9 +319,9 @@
           <form id="llm-settings">
             <label for="llm-kind">Provider</label>
             <select id="llm-kind">
-              <option value="env">Variabel lingkungan</option>
               <option value="cloud">API kompatibel OpenAI</option>
               <option value="local">Ollama lokal</option>
+              <option value="env">Variabel lingkungan</option>
             </select>
             <div id="llm-fields" hidden>
               <label for="llm-preset">Preset provider</label>
@@ -390,11 +390,11 @@
           <form id="speech-settings">
             <label for="speech-kind">Provider transkripsi</label>
             <select id="speech-kind">
-              <option value="env">Variabel lingkungan</option>
               <option value="groq">Groq</option>
               <option value="deepgram">Deepgram</option>
               <option value="custom">Custom (OpenAI-compatible)</option>
               <option value="whisper">Whisper lokal</option>
+              <option value="env">Variabel lingkungan</option>
             </select>
             <div id="speech-custom-fields" hidden>
               <label for="speech-base-url">URL dasar endpoint transkripsi</label>

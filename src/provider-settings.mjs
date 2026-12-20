@@ -22,9 +22,9 @@ export async function providerModels(config, request = fetch) {
 }
 
 const defaults = {
-  llm: { kind: 'env', baseUrl: '', model: '', backgroundModel: '', responseLanguage: 'auto' },
+  llm: { kind: 'cloud', baseUrl: '', model: '', backgroundModel: '', responseLanguage: 'auto' },
   llmFallback: { kind: 'none', baseUrl: '', model: '' },
-  speech: { kind: 'env', dictionary: [], baseUrl: '', model: '' },
+  speech: { kind: 'groq', dictionary: [], baseUrl: '', model: '' },
   embedding: { kind: 'none', baseUrl: '', model: '' },
 };
 

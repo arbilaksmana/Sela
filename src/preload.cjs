@@ -65,7 +65,7 @@ contextBridge.exposeInMainWorld('sela', {
   removeCustomTemplate: id => invoke('recap-template-remove', id),
   onTemplatesUpdate: handler => { ipcRenderer.on('sela:templates-update', () => handler()); },
   transcribe: (id, source, pcm) => invoke('transcribe', id, source, pcm),
-  startSpeech: (id, separate, system) => invoke('speech-start', id, separate, system),
+  startSpeech: (id, separate, system, label) => invoke('speech-start', id, separate, system, label),
   stopSpeech: id => invoke('speech-stop', id),
   onLiveSpeech: handler => {
     ipcRenderer.on('sela:live-transcript', (_event, id, text) => handler(id, text));
@@ -154,6 +154,7 @@ contextBridge.exposeInMainWorld('sela', {
     ipcRenderer.on('sela:answer-progress', (_event, id, text) => handler(id, text));
   },
   openNotepad: () => invoke('open-notepad'),
+  smokeAutoCall: id => invoke('smoke-auto-call', id),
   onNotesUpdate: handler => {
     ipcRenderer.on('sela:notes-update', (_event, id, notes) => handler(id, notes));
   },
@@ -189,6 +190,9 @@ contextBridge.exposeInMainWorld('selaOverlay', {
   },
   onLiveSpeechError: handler => {
     ipcRenderer.on('sela:live-speech-error', (_event, id, text) => handler(id, text));
+  },
+  onRecording: handler => {
+    ipcRenderer.on('sela:overlay-recording', (_event, label) => handler(label));
   },
 });
 contextBridge.exposeInMainWorld('selaNotepad', {

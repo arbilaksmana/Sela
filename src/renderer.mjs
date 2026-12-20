@@ -490,13 +490,14 @@ api.onSpeakerNamesUpdate((id, transcript) => {
   refreshSpeakers();
   status('Nama pembicara disarankan otomatis.');
 });
-$('capture-toggle').addEventListener('click', operation('Menyiapkan audio…', async () => {
+async function beginTranscription() {
   if (capture) return stopTranscription();
   if ($('transcript').value !== current.transcript) throw new Error('Simpan suntingan transkrip sebelum memulai pengambilan audio.');
   captureFailure = undefined;
   const id = current.id;
   const system = $('system').checked;
   const separate = system && $('separate-speakers').checked;
+  const sourcesLabel = [$('microphone').checked ? 'mikrofon' : '', system ? 'audio sistem' : ''].filter(Boolean).join(' + ');
   try {
     capture = await startCapture({
       microphone: $('microphone').checked, system,
@@ -506,7 +507,7 @@ $('capture-toggle').addEventListener('click', operation('Menyiapkan audio…', a
       onError: onCaptureError,
       async onReady() {
         liveSpeechId = id;
-        return api.startSpeech(id, separate, system);
+        return api.startSpeech(id, separate, system, sourcesLabel);
       },
     });
   } catch (error) {
@@ -516,8 +517,9 @@ $('capture-toggle').addEventListener('click', operation('Menyiapkan audio…', a
   }
   if (captureFailure) return stopTranscription();
   $('capture-toggle').textContent = 'Hentikan transkripsi';
-  $('capture-state').textContent = 'Merekam · Transkripsi aktif.';
-}));
+  $('capture-state').textContent = `Merekam (${sourcesLabel}) · Transkripsi aktif.`;
+}
+$('capture-toggle').addEventListener('click', operation('Menyiapkan audio…', beginTranscription));
 let snapshotEnabled = false;
 function renderSnapshotState() {
   $('snapshot-state').hidden = !(current && !current.ended_at && snapshotEnabled);
@@ -896,7 +898,7 @@ async function maybeAutoTranscribe() {
     return;
   }
   try { await api.openOverlay(); } catch { /* Panel bisa dibuka manual. */ }
-  $('capture-toggle').click();
+  await operation('Menyiapkan audio otomatis…', beginTranscription)();
 }
 async function refreshMicrophones() {
   const select = $('microphone-device');
@@ -997,7 +999,7 @@ api.onShowActive((id, action) => {
   if (!id) return;
   if (current?.id === id) {
     if (action === 'screen') openScreen(id);
-    else if (action === 'auto-call') maybeAutoTranscribe();
+    else if (action === 'auto-call') setTimeout(() => { void maybeAutoTranscribe(); }, 0);
     return;
   }
   void operation('Membuka catatan rapat…', async () => {
@@ -1005,7 +1007,7 @@ api.onShowActive((id, action) => {
     show(await api.get(id));
     $('meeting-title').focus();
     if (action === 'screen') openScreen(id);
-    else if (action === 'auto-call') maybeAutoTranscribe();
+    else if (action === 'auto-call') setTimeout(() => { void maybeAutoTranscribe(); }, 0);
   })();
 });
 

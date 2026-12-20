@@ -1,12 +1,12 @@
 import { execFile } from 'node:child_process';
 
 const apps = [
-  { app: 'zoom', label: 'Zoom', test: ({ name, title }) => /^zoom(\.exe)?$/i.test(name) && /zoom (meeting|webinar)|meeting/i.test(title) },
+  { app: 'zoom', label: 'Zoom', test: ({ name, title }) => /^zoom(\.exe)?$/i.test(name) && /zoom (meeting|webinar)/i.test(title) },
   { app: 'teams', label: 'Microsoft Teams', test: ({ name, title }) => /^(ms-teams|teams)(\.exe)?$/i.test(name) &&
     /\|\s*microsoft teams\s*$/i.test(title) && !/^(chat|calendar|activity|calls|files|teams|settings)\b/i.test(title) },
   { app: 'webex', label: 'Webex', test: ({ name, title }) => /^(ciscocollabhost|webexmta|webex)(\.exe)?$/i.test(name) && /(meeting|call)/i.test(title) },
   { app: 'slack', label: 'Slack', test: ({ name, title }) => /^slack(\.exe)?$/i.test(name) && /(huddle|call|meeting)/i.test(title) },
-  { app: 'meet', label: 'Google Meet', test: ({ name, title }) => /^(chrome|msedge|brave|firefox)(\.exe)?$/i.test(name) && /(google meet|\bmeet\b.*(chrome|edge|firefox)|\bmeet\s*[-–])/i.test(title) },
+  { app: 'meet', label: 'Google Meet', test: ({ name, title }) => /^(chrome|msedge|brave|firefox)(\.exe)?$/i.test(name) && /^(meet\s*[-–]|google meet)/i.test(title) },
 ];
 
 export function detectCallApp(processes) {

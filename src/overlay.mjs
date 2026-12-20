@@ -300,6 +300,10 @@ api.onAnswerProgress((id, text) => {
  api.onUpdate((next, source) => { receivedUpdate = true; render(next, source); });
  api.onUi(state => applyOverlayUi(state));
  void api.ui().then(applyOverlayUi).catch(() => {});
+api.onRecording(label => {
+  $('recording-state').hidden = !label;
+  $('recording-state').textContent = label ? `Merekam (${label})` : '';
+});
 api.onLiveSpeechError((id, text) => {
   if (meeting?.id !== id) return;
   $('error').textContent = text;

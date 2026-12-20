@@ -21,6 +21,7 @@ let meetingRequest;
 let localAudioRequests = 0;
 let modelListRequests = 0;
 let webSearchRequests = 0;
+let visionImages = [];
 let inferenceText = 'Cedar disebut di audio lokal.';
 let automaticRequests = 0;
 let releaseAnswer;
@@ -72,7 +73,9 @@ const server = createServer(async (req, res) => {
       return;
     }
     const { messages: [system, user], stream } = JSON.parse(body);
-    const parsed = JSON.parse(user.content);
+    visionImages = Array.isArray(user.content) ? user.content.filter(part => part.type === 'image_url') : [];
+    const userText = typeof user.content === 'string' ? user.content : user.content.find(part => part.type === 'text').text;
+    const parsed = JSON.parse(userText);
     const { evidence, question, conversation, live } = parsed;
     if (parsed.purpose === 'speaker-names') {
       assert.ok(parsed.speakers?.some(speaker => speaker.number === 1));
@@ -135,7 +138,7 @@ const server = createServer(async (req, res) => {
     }
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ choices: [{ message: { content: question ? 'Jumat [1].' : 'Keputusan: Rilis Cedar hari Jumat.' } }] }));
-  } catch { res.writeHead(400).end(); }
+  } catch (error) { console.error('FIXTURE ERROR', req.url, error.message); res.writeHead(400).end(); }
 }).listen(0, '127.0.0.1');
 await once(server, 'listening');
 
@@ -206,6 +209,7 @@ async function connect(port, file) {
 
 try {
   process.env.SELA_WEB_SEARCH_URL = `http://127.0.0.1:${server.address().port}/search`;
+  process.env.SELA_SMOKE = '1';
   const port = await launch(electron, ['.', `--user-data-dir=${root}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']);
   const main = await connect(port, 'index.html');
   await until(() => main.run("document.readyState === 'complete' && Boolean(window.sela)"), 'launcher ready');
@@ -300,6 +304,10 @@ try {
   await main.click('#auto-transcribe');
   await main.text('#auto-transcribe-status', 'dimatikan');
   assert.equal(await main.run("localStorage.getItem('sela-auto-transcribe')"), null);
+  await main.click('#screen-snapshot');
+  await main.text('#screen-snapshot-status', 'setiap 10 detik');
+  await main.click('#auto-transcribe');
+  await main.text('#auto-transcribe-status', 'transkripsi otomatis');
   await main.click('[data-settings="speech"]');
   await main.run(`document.querySelector('#speech-kind').value = 'custom';
     document.querySelector('#speech-kind').dispatchEvent(new Event('change'));
@@ -417,15 +425,19 @@ try {
   await main.run(`document.querySelector('#microphone').checked = true;
     document.querySelector('#system').checked = false;
     document.querySelector('#capture-toggle').click();`);
-  await main.text('#capture-state', 'Transkripsi aktif');
+  await main.text('#capture-state', 'Merekam (mikrofon) · Transkripsi aktif');
+  await overlay.text('#recording-state', 'Merekam (mikrofon)');
   await until(() => main.run("document.querySelector('#transcript').value.includes('Cedar disebut di audio lokal')"), 'microphone test WAV reaches Whisper loopback and updates transcript');
   assert.equal(localAudioRequests, 1);
   await main.run(`document.querySelector('#question').value = 'Uji format streaming';
     document.querySelector('#ask').requestSubmit()`);
   await main.text('#answer-preview strong', 'Jumat');
+  assert.ok(visionImages.length >= 1, 'screen snapshot attached to manual answer while enabled');
+  assert.ok(visionImages.every(part => part.image_url.url.startsWith('data:image/jpeg;base64,')), 'snapshot sent as JPEG data URL');
   assert.equal(await main.run("document.querySelector('#capture-toggle').disabled"), false, 'can stop recording during a streaming answer');
   await main.click('#capture-toggle');
   await main.text('#capture-state', 'Transkripsi berhenti');
+  assert.equal(await overlay.run("document.querySelector('#recording-state').hidden"), true, 'overlay recording badge clears on stop');
   releaseAnswer();
   await main.text('#answers code', 'npm test');
   assert.equal(await main.run("document.querySelector('#answers ol').children.length"), 2);
@@ -747,6 +759,25 @@ async function testNotepad(main, port) {
     const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
     return !pages.some(item => item.url.endsWith('/notepad.html'));
   }, 'separate Notepad closes');
+  assert.equal(await main.run("document.querySelector('#snapshot-state').hidden"), false, 'snapshot indicator visible in workspace');
+  await main.click('#overlay');
+  const autoPanel = await connect(port, 'overlay.html');
+  await until(() => autoPanel.run("document.querySelector('#snapshot-state').hidden === false"), 'snapshot indicator visible in overlay');
+  await main.run("localStorage.setItem('sela-auto-transcribe', '1'); document.querySelector('#microphone').checked = true; document.querySelector('#system').checked = false;");
+  inferenceText = 'Jalur otomatis merekam.';
+  const requestsBeforeAuto = localAudioRequests;
+  const autoMeetingId = await main.run("sela.list('').then(rows => rows.find(row => !row.ended_at).id)");
+  await main.run(`sela.smokeAutoCall(${autoMeetingId})`);
+  await main.text('#capture-state', 'Merekam (mikrofon)');
+  await until(() => autoPanel.run("!document.querySelector('#recording-state').hidden && document.querySelector('#recording-state').textContent.includes('Merekam (mikrofon)')"), 'overlay recording badge during auto transcription');
+  await until(() => main.run("document.querySelector('#transcript').value.includes('Jalur otomatis merekam.')"), 'auto transcription reaches Whisper loopback');
+  assert.ok(localAudioRequests > requestsBeforeAuto, 'auto-call path started capture');
+  await main.click('#capture-toggle');
+  await main.text('#capture-state', 'Transkripsi berhenti');
+  await until(() => autoPanel.run("document.querySelector('#recording-state').hidden"), 'overlay badge clears after auto stop');
+  await main.run("localStorage.removeItem('sela-auto-transcribe')");
+  await autoPanel.click('#workspace');
+  await until(() => main.run("!document.querySelector('#capture-toggle').disabled"), 'workspace ready after overlay return');
   assert.ok(await main.run("document.querySelector('#notes').getBoundingClientRect().top < document.querySelector('#meeting-recap').getBoundingClientRect().top"));
   for (const width of [320, 390, 800]) {
     await main.call('Emulation.setDeviceMetricsOverride', { width, height: 650, deviceScaleFactor: 1, mobile: false });
