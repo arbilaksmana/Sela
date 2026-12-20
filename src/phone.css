@@ -9,6 +9,7 @@
   --page: light-dark(#f4f5f9, #111319);
   --surface: light-dark(#fff, #1d202a);
   --ink: light-dark(#192033, #f1f4fb);
+  --muted: light-dark(#565e73, #aab3c8);
   --edge: light-dark(#777d90, #838b9e);
   --accent: light-dark(#145ab7, #8ec7ff);
   font: 1rem/1.5 'Inter', 'Segoe UI', sans-serif;
@@ -31,7 +32,7 @@ h3, p { margin: 0; }
 .actions, form, #state:not(:empty), #error:not(:empty) { margin: .65rem 0; }
 button, textarea { min-height: 2.65rem; padding: .4rem .55rem; font: inherit; border: 1px solid var(--edge); background: var(--surface); color: var(--ink); border-radius: .5rem; }
 button { cursor: pointer; }
-.field-hint { color: light-dark(#565e73, #aab3c8); font-size: .85rem; }
+.field-hint { color: var(--muted); font-size: .85rem; }
 button:disabled { opacity: .6; }
 textarea { display: block; width: 100%; margin: .3rem 0; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
