@@ -2,8 +2,9 @@
 
 Asisten rapat pribadi untuk Windows: transkripsi langsung dari mikrofon dan audio sistem, catatan dan ringkasan pascarapat, serta jawaban AI di panel yang bisa disembunyikan dari berbagi layar. Semua data rapat tersimpan lokal (SQLite di `%APPDATA%\sela-meetings`). AI memakai kunci Anda sendiri (BYOK): endpoint kompatibel OpenAI untuk jawaban dan embedding, Groq/Deepgram/endpoint kustom untuk transkripsi, atau Whisper lokal.
 
-> Proyek ini dibuat berdasarkan Natively, yang dikembangkan oleh Natively AI Private Limited.
-> Sela memakai nama, aset, dan implementasinya sendiri; paritas fungsional didokumentasikan di [PARITY.md](PARITY.md).
+> This project is based on Natively, originally developed by Natively AI Private Limited.
+
+Sela memakai nama, aset, dan implementasinya sendiri; paritas fungsional didokumentasikan di [PARITY.md](PARITY.md). Proyek ini dilisensikan di bawah [Natively Personal Use Source License v1.0](LICENSE) (source-available, non-komersial).
 
 ## Menjalankan
 
@@ -28,4 +29,4 @@ Isi kunci AI sekali di aplikasi: **Pengaturan > Model jawaban** (URL dasar, ID m
 
 ## Lisensi dan atribusi
 
-Natively dilisensikan di bawah Natively Personal Use Source License v1.0 (source-available, penggunaan pribadi/edukasi/riset/non-komersial). Sela dikembangkan untuk penggunaan pribadi dan tidak untuk distribusi komersial. Rincian dan batasan ada di [PARITY.md](PARITY.md).
+Natively dilisensikan di bawah Natively Personal Use Source License v1.0 (lihat [LICENSE](LICENSE)): source-available, penggunaan pribadi/edukasi/riset/non-komersial. Sela dikembangkan untuk penggunaan pribadi, bukan untuk distribusi komersial. Batasan dan rincian ada di [PARITY.md](PARITY.md) dan [LICENSE](LICENSE).
